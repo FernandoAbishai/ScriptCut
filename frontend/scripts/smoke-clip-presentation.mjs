@@ -144,6 +144,14 @@ assert.equal(getActiveCaptionChunk(chunks, 3), null);
 assert.equal(getActiveKaraokeWord(chunks[0], 0.9).word, 'three');
 assert.equal(getActiveKaraokeWord(chunks[0], 3), null);
 
+const naturalChunks = chunkClipCaptionWords([
+  { word: '¿Listo?»', start: 0, end: 1.1 }, { word: 'Ahora', start: 1.1, end: 1.35 },
+  { word: 'corta', start: 1.4, end: 2.55 }, { word: 'Hola', start: 3.25, end: 3.6 },
+  { word: 'Sí', start: 3.6, end: 3.8, speaker: 'B' },
+], { wordsPerLine: 8 });
+assert.deepEqual(naturalChunks.map((chunk) => chunk.words.map((word) => word.word)),
+  [['¿Listo?»'], ['Ahora', 'corta'], ['Hola'], ['Sí']]);
+
 const scaledGeometry = getCaptionPreviewGeometry(captionStyle, 540);
 assert.equal(ASS_PREVIEW_REFERENCE_HEIGHT, 1080);
 assert.equal(scaledGeometry.fontSize, 29);

@@ -15,6 +15,7 @@ export function useChapterEntries() {
 export function ChapterDialog({ chapter, onClose }: { chapter: Chapter; onClose: () => void }) {
   const saveChapter = useEditorStore((state) => state.saveChapter);
   const [title, setTitle] = useState(chapter.title);
+  const [invalid, setInvalid] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
   const adding = !chapter.title;
   return (
@@ -24,12 +25,18 @@ export function ChapterDialog({ chapter, onClose }: { chapter: Chapter; onClose:
       <form onSubmit={(event) => {
         event.preventDefault();
         if (!title.trim()) return;
-        saveChapter({ ...chapter, title });
+        if (!saveChapter({ ...chapter, title })) {
+          setInvalid(true);
+          return;
+        }
         onClose();
       }}>
         <label className="studio-label" htmlFor="chapter-title">Chapter title</label>
         <input ref={inputRef} autoComplete="off" className="studio-input" id="chapter-title" value={title}
           placeholder="Name this moment" onChange={(event) => setTitle(event.target.value)} maxLength={100} />
+        {invalid && <p role="alert" className="mt-2 text-sm text-editor-warning">
+          This time is taken or outside the recording. Close this dialog and choose another point on the timeline.
+        </p>}
         <div className="studio-dialog-actions">
           <button type="button" className="studio-quiet" onClick={onClose}>Cancel</button>
           <button className="studio-primary" disabled={!title.trim()}>{adding ? 'Add chapter' : 'Save title'}</button>

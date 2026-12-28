@@ -35,7 +35,10 @@ for (const label of ['App &amp; Support', 'Source &amp; Legal', 'Source code', '
 }
 assert.doesNotMatch(settingsSource, /Source code for this exact binary/);
 
-assert.match(appSource, /activePanel === 'export' \? 'Export Video' : sidePanelLabel/);
+assert.match(appSource, /activePanel === 'export' \? 'Export' : 'Settings'/);
+assert.match(exportSource, /Audio · WAV/);
+assert.match(exportSource, /audioOnly \? 'Export WAV' : 'Export Video'/);
+assert.match(exportSource, /exportOptions.format !== 'wav' && includeChapters/);
 assert.match(exportSource, /<legend[^>]*>Output<\/legend>/);
 for (const label of ['Source', 'Shorts', 'TikTok/Reels', 'Podcast', 'Destination', 'No captions', 'On video', 'Separate SRT']) {
   assert.match(exportSource, new RegExp(label));

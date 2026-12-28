@@ -19,6 +19,10 @@ The supported self-contained app includes Python, core dependencies, FFmpeg and 
 5. Open **Export**, review the edited duration, frame and captions, then choose **Export Video**. Pick a file in the Save dialog if prompted.
 6. Choose **Reveal in Finder** and play the result. If the filename was already taken, look for the numbered copy. You can also use **Export text** to save subtitles or a chapter list.
 
+## Save audio
+
+Open **Export → Audio · WAV → Export WAV** to save the edited soundtrack from a video or recording. For voice-only files, this is the default. Choose **Video** for an animated waveform with optional captions.
+
 ## Create Clips
 
 1. Open **Create Clips**. Under **Find**, choose the length and click **Find clips locally**. Alternatively, select transcript words and choose **Draft clip** to go directly to **Prepare**.

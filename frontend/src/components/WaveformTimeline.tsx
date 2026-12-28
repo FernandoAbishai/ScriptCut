@@ -1,20 +1,19 @@
 import { useRef, useEffect, useCallback, useState, useMemo } from 'react';
 import { useEditorStore } from '../store/editorStore';
-import { formatTimecode } from '../utils/chapters';
+import { formatTimecode, getChapterEntries } from '../utils/chapters';
 import { BookmarkPlus, ZoomIn, ZoomOut, AlertTriangle, LocateFixed } from 'lucide-react';
+import type { WaveformData } from '../hooks/useWaveformData';
 import { getPreviewDuration } from '../utils/playback';
 
-export default function WaveformTimeline({ onChapter }: { onChapter: () => void }) {
+export default function WaveformTimeline({ onChapter, waveform }: { onChapter: () => void; waveform: WaveformData }) {
+  const { peaks, audioError } = waveform;
   const waveCanvasRef = useRef<HTMLCanvasElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
-  const [audioError, setAudioError] = useState<string | null>(null);
   const [zoom, setZoom] = useState(1);
-  const [peaks, setPeaks] = useState<number[]>([]);
   const chapters = useEditorStore((s) => s.chapters);
   const [followPlayhead, setFollowPlayhead] = useState(true);
 
   const videoUrl = useEditorStore((s) => s.videoUrl);
-  const videoPath = useEditorStore((s) => s.videoPath);
   const duration = useEditorStore((s) => s.duration);
   const words = useEditorStore((s) => s.words);
   const deletedRanges = useEditorStore((s) => s.deletedRanges);
@@ -27,30 +26,11 @@ export default function WaveformTimeline({ onChapter }: { onChapter: () => void 
   const dragStartTimeRef = useRef<number | null>(null);
   const dragMovedRef = useRef(false);
   const manualScrollPauseUntilRef = useRef(0);
+  const visibleMarkers = useMemo(() =>
+    getChapterEntries(chapters, duration, deletedRanges).filter((chapter) => chapter.editedTime !== null),
+  [chapters, duration, deletedRanges]);
   const previewDuration = useMemo(() => getPreviewDuration(duration, deletedRanges, true), [duration, deletedRanges]);
 
-  useEffect(() => {
-    setAudioError(null);
-    setPeaks([]);
-    if (!videoUrl || !videoPath || !Number.isFinite(duration) || duration <= 0) return;
-    const controller = new AbortController();
-    const load = async () => {
-      try {
-        const url = new URL(videoUrl);
-        url.pathname = '/audio/waveform';
-        url.searchParams.set('duration', String(duration));
-        const response = await fetch(url, { signal: controller.signal });
-        if (!response.ok) throw new Error('No decodable audio track');
-        const data = await response.json();
-        if (!Array.isArray(data.peaks) || data.peaks.length === 0) throw new Error('No waveform data');
-        if (!controller.signal.aborted) setPeaks(data.peaks);
-      } catch {
-        if (!controller.signal.aborted) setAudioError('Waveform unavailable');
-      }
-    };
-    void load();
-    return () => controller.abort();
-  }, [duration, videoPath, videoUrl]);
 
   const drawStaticWaveform = useCallback(() => {
     const canvas = waveCanvasRef.current;
@@ -292,7 +272,7 @@ export default function WaveformTimeline({ onChapter }: { onChapter: () => void 
             }}
           />
           <div className="timeline-playhead" style={{ left: (duration ? currentTime / duration * 100 : 0) + '%' }} />
-          {duration > 0 && chapters.filter((chapter) => chapter.time < duration).map((chapter) => (
+          {duration > 0 && visibleMarkers.map((chapter) => (
             <button key={chapter.id} className="chapter-flag" type="button" title={chapter.title}
               aria-label={'Go to chapter ' + chapter.title}
               style={{ left: chapter.time / duration * 100 + '%' }} onClick={() => requestSeek(chapter.time)} />

@@ -51,6 +51,8 @@ See [the Product Vision](docs/PRODUCT_VISION.md) for the canonical product direc
 
 **Edit spoken video by editing the transcript.** Double-click a word to correct its spelling. Cut, restore, mute or hide selected words from captions. Press **M** at the start of a section. After trimming, its chapter and subtitle times follow the edit. Export text as TXT, SRT or WebVTT, or include chapters in the full video.
 
+**Working with a voice recording?** Open WAV, M4A, MP3 or FLAC from the same editor. Export a cut as 48 kHz PCM WAV, or turn the recording into a video with an animated waveform and captions. You can also export the edited audio from a video.
+
 See [docs/USER_GUIDE.md](docs/USER_GUIDE.md) for the detailed creator walkthrough.
 
 ### Create Clips

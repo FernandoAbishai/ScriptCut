@@ -239,6 +239,14 @@ export function getClipExportSegments(
   return kept;
 }
 
+export function getClipExcludedIndices(cuts: DeletedRange[], hidden: Iterable<number>) {
+  const excluded = new Set(hidden);
+  for (const range of cuts) {
+    for (const index of range.wordIndices) excluded.add(index);
+  }
+  return excluded;
+}
+
 /**
  * Re-times transcript words to the concatenated clip timeline. Caption words
  * hidden in the editor are removed here; deleted words disappear with their
@@ -254,7 +262,13 @@ export function buildClipExportCaptionWords(
   const result: Word[] = [];
   let outputOffset = 0;
 
+  // Carry word identity across joins so a cut in overlapping speech
+  // does not repeat the same word in captions, copy or batch transcripts.
+  let continuing = new Map<number, Word>();
+  let previousEnd = 0;
   for (const segment of segments) {
+    if (segment.start < previousEnd) continuing.clear();
+    const next = new Map<number, Word>();
     for (const index of indices) {
       if (hiddenIndices.has(index)) continue;
       const word = words[index];
@@ -262,12 +276,14 @@ export function buildClipExportCaptionWords(
       const start = Math.max(word.start, segment.start);
       const end = Math.min(word.end, segment.end);
       if (end - start <= 0.001) continue;
-      result.push({
-        ...word,
-        start: roundExportTime(outputOffset + start - segment.start),
-        end: roundExportTime(outputOffset + end - segment.start),
-      });
+      const prior = continuing.get(index);
+      const projected = prior ?? { ...word, start: roundExportTime(outputOffset + start - segment.start) };
+      projected.end = roundExportTime(outputOffset + end - segment.start);
+      if (!prior) result.push(projected);
+      if (word.end > segment.end) next.set(index, projected);
     }
+    previousEnd = segment.end;
+    continuing = next;
     outputOffset += segment.end - segment.start;
   }
   return result;

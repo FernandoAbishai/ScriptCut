@@ -28,7 +28,7 @@ const clipDraftsSource = readSource('../src/utils/clipDrafts.ts');
 const projectTypeSource = readSource('../src/types/project.ts');
 const projectSchemaSource = readSource('../../shared/project-schema.json');
 
-assert.match(panelSource, /export default function AIPanel\(\{ mode = 'general', onClose, draftToPrepare, onDraftClip, clipExportController \}/);
+assert.match(panelSource, /export default function AIPanel\(\{ mode = 'general', onClose, draftToPrepare, onDraftClip, clipExportController, aiJobController \}/);
 assert.match(panelSource, /import ClipDraftCard from '\.\.\/features\/clips\/ClipDraftCard'/);
 assert.match(panelSource, /import ClipReviewWorkspace from '\.\.\/features\/clips\/ClipReviewWorkspace'/);
 assert.match(panelSource, /import ClipFindStage from '\.\.\/features\/clips\/ClipFindStage'/);

@@ -101,6 +101,11 @@ try {
   assert.equal(chapterToClip(entries[0], words, new Set([0, 2])).endTime, 4.5);
   assert.equal(chapterToClip(entries[1], words, new Set([0, 2])), null);
   assert.equal(formatChapterList(getChapterEntries([last], 8, [])), '00:00 Intro\n00:04 Capítulo final');
+  assert.equal(state().saveChapter({ ...first, time: 8 }), false);
+  assert.equal(state().saveChapter({ ...first, id: 'conflict' }), false);
+  const tooShort = getChapterEntries([{ ...last, time: 10 }], 10.0004, []);
+  assert.equal(tooShort[0].editedTime, null);
+  assert.deepEqual(getEmbeddedChapters(tooShort), []);
   state().removeChapter(first.id);
   editor.temporal.getState().undo();
   const saved = parseProjectFile(serializeProjectFile(createProjectSnapshot()));
@@ -110,6 +115,13 @@ try {
   assert.equal(state().segments[1].words[0].word, 'té verde');
   assert.deepEqual(state().chapters, saved.chapters);
   assert.equal(editor.temporal.getState().pastStates.length, 0);
+  const overlap = buildEditedText(
+    [{ word: 'Long', start: 0, end: 3 }, { word: 'Cut', start: 1, end: 2 }],
+    [], 3, [{ start: 1, end: 2, wordIndices: [1] }], [],
+  );
+  assert.equal(overlap.transcript, 'Long');
+  assert.match(overlap.srt, /00:00:00,000 --> 00:00:02,000/);
+  assert.match(overlap.vtt, /00:00:00\.000 --> 00:00:02\.000/);
   const files = buildEditedText(saved.words, saved.segments, 8, saved.deletedRanges, saved.editOperations);
   for (const content of Object.values(files)) {
     assert.doesNotMatch(content, /Esta|importa|otra/);
@@ -119,7 +131,13 @@ try {
   assert.match(files.vtt, /^WEBVTT\n\n00:00:00.000 --> 00:00:01.000/);
   assert.deepEqual(buildEditedText(words, segments, 8, [{ start: 0, end: 8, wordIndices: [] }], []),
     { transcript: '', srt: '', vtt: '' });
-  const { buildClipBatchManifest } = await load('features/clips/clipExportFiles');
+  const { getDefaultExportPath, safeFileStem } = await load('utils/mediaFilename');
+  assert.equal(getDefaultExportPath('/demos.mp4/entrevista', 'wav'), '/demos.mp4/entrevista_edited.wav');
+  assert.equal(getDefaultExportPath('/voz en español.m4a', 'mp4'), '/voz en español_edited.mp4');
+  assert.equal(safeFileStem('   .../ ', 'clip'), 'clip');
+  assert.equal(safeFileStem('La edicio\u0301n', 'clip'), 'La_edición');
+  const { buildClipOutputPath, buildClipBatchManifest } = await load('features/clips/clipExportFiles');
+  assert.equal(buildClipOutputPath('/pruebas', 'La edición: mañana', 'mp4', 'test'), '/pruebas/La_edición_mañana_test.mp4');
   const manifest = buildClipBatchManifest({
     videoPath: saved.videoPath, words: saved.words, hiddenIndices: new Set([5]),
     deletedRanges: saved.deletedRanges, plannedDraftIds: ['first'], remainingDraftIds: [], stopped: false,

@@ -37,6 +37,7 @@ export type ChapterEntry = Chapter & {
 // Only surviving markers delimit the next chapter in the edited program.
 export function getChapterEntries(chapters: Chapter[], duration: number, cuts: DeletedRange[]): ChapterEntry[] {
   const kept = getPlayableSegments(duration, cuts);
+  const durationMs = Math.round(kept.reduce((sum, span) => sum + (span.end - span.start), 0) * 1000);
   let segment = 0;
   let elapsed = 0;
   let previous: ChapterEntry | undefined;
@@ -46,9 +47,12 @@ export function getChapterEntries(chapters: Chapter[], duration: number, cuts: D
       segment++;
     }
     const span = kept[segment];
-    const editedTime = span && chapter.time >= span.start
-      ? Math.round((elapsed + chapter.time - span.start) * 1000) / 1000
+    const startMs = span && chapter.time >= span.start
+      ? Math.round((elapsed + chapter.time - span.start) * 1000)
       : null;
+    // The output container stores milliseconds. Never emit an empty chapter.
+    const editedTime = startMs !== null && startMs < durationMs && previous?.editedTime !== startMs / 1000
+      ? startMs / 1000 : null;
     const entry = { ...chapter, editedTime, end: duration };
     if (editedTime !== null) {
       if (previous) previous.end = chapter.time;

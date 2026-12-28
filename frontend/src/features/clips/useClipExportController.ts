@@ -5,6 +5,7 @@ import { useEditorStore } from '../../store/editorStore';
 import type { ClipDraft, ClipSuggestion } from '../../types/project';
 import {
   buildClipExportCaptionWords,
+  getClipExcludedIndices,
   getClipExportSegments,
   getWordIndicesForClip,
   validateClipDraftForExport,
@@ -84,6 +85,10 @@ export function useClipExportController({
   useEffect(() => {
     setClipExportOutputs({});
     setClipExportJobs({});
+    setExportingDraftId(null);
+    setBatchExporting(false);
+    stopBatchExportRef.current = false;
+    setBatchExportProgress({ processed: 0, total: 0, exported: 0, failed: 0, stopping: false });
   }, [clipWorkspaceEpoch]);
 
   const exportCandidateDrafts = useMemo(
@@ -135,9 +140,11 @@ export function useClipExportController({
     async (jobId: string, draftId?: string) => {
       for (;;) {
         await new Promise((resolve) => window.setTimeout(resolve, 700));
+        if (!isCurrentClipWorkspace()) throw new Error('The clip workspace changed.');
         const res = await fetch(`${backendUrl}/jobs/${jobId}`);
         if (!res.ok) throw new Error(`Could not read clip export job: ${res.statusText}`);
         const job = (await res.json()) as ExportJob;
+        if (!isCurrentClipWorkspace()) throw new Error('The clip workspace changed.');
         if (draftId) {
           setClipExportJobs((current) => ({ ...current, [draftId]: job }));
         }
@@ -160,7 +167,7 @@ export function useClipExportController({
         }
       }
     },
-    [backendUrl],
+    [backendUrl, isCurrentClipWorkspace],
   );
 
   const handleExportClip = useCallback(
@@ -189,7 +196,7 @@ export function useClipExportController({
         const outputDirectory = clipExportDirectory || getPathDirectory(videoPath);
         if (!outputDirectory) throw new Error('Choose an export folder before exporting this clip.');
         const outputPath = buildClipOutputPath(outputDirectory, clip.title, format, settings?.id);
-        const captionHidden = new Set(getCaptionHiddenIndices());
+        const captionHidden = getClipExcludedIndices(deletedRanges, getCaptionHiddenIndices());
         const keepSegments = getClipExportSegments(clip, deletedRanges);
         if (keepSegments.length === 0) {
           throw new Error('Every part of this clip has been removed in the transcript. Restore content or adjust the clip range.');
@@ -278,7 +285,7 @@ export function useClipExportController({
         if (settings?.id) {
           updateClipDraft(settings.id, { status: 'failed', lastError: message });
         }
-        if (!silent && !message.toLowerCase().includes('canceled')) {
+        if (isCurrentClipWorkspace() && !silent && !message.toLowerCase().includes('canceled')) {
           setCreatorNotice({ ...getCreatorErrorPresentation('clip-action', err), onDismiss: () => setCreatorNotice(null) });
         }
         throw err;
@@ -306,10 +313,11 @@ export function useClipExportController({
       const res = await fetch(`${backendUrl}/jobs/${job.id}/cancel`, { method: 'POST' });
       if (res.ok) {
         const canceledJob = (await res.json()) as ExportJob;
+        if (!isCurrentClipWorkspace()) return;
         setClipExportJobs((current) => ({ ...current, [draftId]: canceledJob }));
       }
     },
-    [backendUrl, clipExportJobs],
+    [backendUrl, clipExportJobs, isCurrentClipWorkspace],
   );
 
   const retryDraftExport = useCallback(
@@ -332,6 +340,7 @@ export function useClipExportController({
       setExportingDraftId(currentDraft.id);
       try {
         const output = await handleExportClip(currentDraft, currentDraft, true);
+        if (!isCurrentClipWorkspace()) return;
         updateClipDraft(currentDraft.id, {
           status: 'exported',
           exportPath: output.outputPath,
@@ -349,14 +358,15 @@ export function useClipExportController({
           onDismiss: () => setCreatorNotice(null),
         });
       } catch (err) {
+        if (!isCurrentClipWorkspace()) return;
         console.error(err);
         updateClipDraft(currentDraft.id, { status: 'failed', lastError: err instanceof Error ? err.message : String(err) });
         setCreatorNotice({ ...getCreatorErrorPresentation('clip-action', err), onDismiss: () => setCreatorNotice(null) });
       } finally {
-        setExportingDraftId(null);
+        if (isCurrentClipWorkspace()) setExportingDraftId(null);
       }
     },
-    [clearClipExportAttempt, exportBusy, handleExportClip, setCreatorNotice, updateClipDraft, videoPath, words],
+    [clearClipExportAttempt, exportBusy, handleExportClip, isCurrentClipWorkspace, setCreatorNotice, updateClipDraft, videoPath, words],
   );
 
   const handleExportDraft = useCallback(
@@ -392,10 +402,10 @@ export function useClipExportController({
           console.error(err);
         }
       } finally {
-        setExportingDraftId(null);
+        if (isCurrentClipWorkspace()) setExportingDraftId(null);
       }
     },
-    [exportBusy, handleExportClip, setCreatorNotice, videoPath, words],
+    [exportBusy, handleExportClip, isCurrentClipWorkspace, setCreatorNotice, videoPath, words],
   );
 
   const handleExportAllDrafts = useCallback(async () => {
@@ -417,6 +427,7 @@ export function useClipExportController({
     let pausedForDraftChange = false;
     try {
       for (let index = 0; index < exportableDrafts.length; index++) {
+        if (!isCurrentClipWorkspace()) return;
         if (stopBatchExportRef.current) break;
         const plannedDraft = exportableDrafts[index];
         const draft = getCurrentClipBatchDraftForExport(
@@ -441,6 +452,7 @@ export function useClipExportController({
         } catch (err) {
           results.push({ draft, error: err instanceof Error ? err.message : String(err) });
         }
+        if (!isCurrentClipWorkspace()) return;
         setBatchExportProgress(
           getClipBatchProgressSummary({
             processed: index + 1,
@@ -474,6 +486,7 @@ export function useClipExportController({
         console.error('Clip batch manifest failed:', err);
         manifestWarning = "Clips were exported, but ScriptCut couldn't save the batch manifest.";
       }
+      if (!isCurrentClipWorkspace()) return;
       const warningDetails = [
         ...results.flatMap((result) => result.warnings || []),
         pausedForDraftChange ? 'Batch paused because a planned clip changed and needs to be prepared again.' : '',
@@ -491,13 +504,16 @@ export function useClipExportController({
         onDismiss: () => setCreatorNotice(null),
       });
     } catch (err) {
+      if (!isCurrentClipWorkspace()) return;
       console.error(err);
       setCreatorNotice({ ...getCreatorErrorPresentation('clip-action', err), onDismiss: () => setCreatorNotice(null) });
     } finally {
-      setExportingDraftId(null);
-      setBatchExporting(false);
-      stopBatchExportRef.current = false;
-      setBatchExportProgress((current) => ({ ...current, stopping: false }));
+      if (isCurrentClipWorkspace()) {
+        setExportingDraftId(null);
+        setBatchExporting(false);
+        stopBatchExportRef.current = false;
+        setBatchExportProgress((current) => ({ ...current, stopping: false }));
+      }
     }
   }, [
     clipDrafts,
@@ -506,6 +522,7 @@ export function useClipExportController({
     getCaptionHiddenIndices,
     exportBusy,
     handleExportClip,
+    isCurrentClipWorkspace,
     setCreatorNotice,
     videoPath,
     words,

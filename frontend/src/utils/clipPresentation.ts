@@ -144,14 +144,22 @@ export function chunkClipCaptionWords(
 ): ClipCaptionChunk[] {
   const wordsPerLine = getCaptionWordsPerLine(style);
   const chunks: ClipCaptionChunk[] = [];
-  for (let index = 0; index < words.length; index += wordsPerLine) {
-    const chunkWords = words.slice(index, index + wordsPerLine);
-    if (chunkWords.length === 0) continue;
-    chunks.push({
-      words: chunkWords,
-      start: chunkWords[0].start,
-      end: chunkWords[chunkWords.length - 1].end,
-    });
+  let length = 0;
+  for (const word of words) {
+    const text = word.word.replace(/\s+/g, ' ').trim();
+    if (!text || word.end <= word.start) continue;
+    const chunk = chunks[chunks.length - 1];
+    const previous = chunk?.words[chunk.words.length - 1];
+    if (!chunk || !previous || chunk.words.length >= wordsPerLine || length + text.length >= 44
+      || word.start - previous.end > 0.65 || word.end - chunk.start > 4.5
+      || previous.speaker !== word.speaker || /[.!?…。！？]["')”’»]*$/u.test(previous.word.trim())) {
+      chunks.push({ words: [word], start: word.start, end: word.end });
+      length = text.length;
+    } else {
+      chunk.words.push(word);
+      chunk.end = Math.max(chunk.end, word.end);
+      length += 1 + text.length;
+    }
   }
   return chunks;
 }

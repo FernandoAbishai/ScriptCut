@@ -12,7 +12,7 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
 from file_access import issue_file_capability
-from services.video_editor import export_stream_copy, export_reencode, export_reencode_with_subs, supports_ass_subtitles
+from services.video_editor import export_stream_copy, export_reencode, export_reencode_with_subs, export_wav, supports_ass_subtitles
 from services.audio_cleaner import clean_audio
 from services.export_delivery import chapter_metadata, deliver_render, embed_chapters
 from services.caption_generator import (
@@ -48,6 +48,7 @@ class AudioEditRangeModel(SegmentModel):
 
 class ExportWordModel(BaseModel):
     word: str
+    speaker: str | None = None
     start: float
     end: float
     confidence: float = 0.0
@@ -121,6 +122,9 @@ def _preflight_export(req: ExportRequest) -> None:
         if segment.end <= segment.start:
             raise ValueError(f"Export segment {index} must end after it starts")
 
+    if req.format == "wav" and (req.chapters or req.captions != "none" or req.enhanceAudio
+                                 or (req.backgroundRemoval and req.backgroundRemoval.enabled)):
+        raise ValueError("WAV exports support transcript cuts and audio edits only.")
     if req.output_path:
         output_path = os.path.abspath(req.output_path)
         if output_path == input_path or (os.path.exists(output_path) and os.path.samefile(input_path, output_path)):
@@ -135,12 +139,14 @@ def _preflight_export(req: ExportRequest) -> None:
             raise ValueError(f"Export destination folder is not writable: {output_dir}")
 
         suffix = os.path.splitext(output_path)[1].lower().lstrip(".")
-        if suffix not in {"mp4", "mov", "webm"}:
-            raise ValueError("Export output must use .mp4, .mov, or .webm")
+        if suffix not in {"mp4", "mov", "webm", "wav"}:
+            raise ValueError("Export output must use .mp4, .mov, .webm or .wav")
+        if (suffix == "wav") != (req.format == "wav"):
+            raise ValueError("Choose the WAV format and a .wav filename together.")
 
 
 def _default_export_path(input_path: str, format_hint: str) -> str:
-    suffix = f".{format_hint if format_hint in {'mp4', 'mov', 'webm'} else 'mp4'}"
+    suffix = f".{format_hint if format_hint in {'mp4', 'mov', 'webm', 'wav'} else 'mp4'}"
     temp_dir = os.path.join(tempfile.gettempdir(), "scriptcut_exports")
     os.makedirs(temp_dir, exist_ok=True)
     stem = os.path.splitext(os.path.basename(input_path))[0] or "scriptcut_export"
@@ -156,6 +162,7 @@ def _mux_audio(video_path: str, audio_path: str, output_path: str) -> str:
         "-i", video_path,
         "-i", audio_path,
         "-c:v", "copy",
+        "-c:a", "libopus" if Path(output_path).suffix.lower() == ".webm" else "aac",
         "-map", "0:v:0",
         "-map", "1:a:0",
         "-shortest",
@@ -185,7 +192,8 @@ def run_export(req: ExportRequest, progress_callback=None):
         render_path = str(Path(staging) / ("render" + destination.suffix))
         warnings = []
 
-        use_stream_copy = req.mode == "fast" and len(segments) == 1
+        container = destination.suffix.lower().lstrip(".")
+        use_stream_copy = req.mode == "fast" and len(segments) == 1 and container != "webm"
         words_dicts = [w.model_dump() for w in req.words] if req.words else []
         deleted_set = set(req.deleted_indices or [])
         muted_ranges = [{"start": r.start, "end": r.end, "kind": r.kind} for r in req.muted_ranges]
@@ -227,8 +235,10 @@ def run_export(req: ExportRequest, progress_callback=None):
             ass_path = tmp.name
 
         try:
-            progress(25, "Rendering video")
-            if use_stream_copy:
+            progress(25, "Rendering audio" if container == "wav" else "Rendering video")
+            if container == "wav":
+                output = export_wav(req.input_path, render_path, segments, muted_ranges, progress_callback)
+            elif use_stream_copy:
                 output = export_stream_copy(req.input_path, render_path, segments, progress_callback=progress_callback)
             elif ass_path:
                 output = export_reencode_with_subs(
@@ -237,7 +247,7 @@ def run_export(req: ExportRequest, progress_callback=None):
                     segments,
                     ass_path,
                     resolution=req.resolution,
-                    format_hint=req.format,
+                    format_hint=container,
                     aspect_ratio=req.aspectRatio,
                     reframe=req.reframe.model_dump() if req.reframe else None,
                     muted_ranges=muted_ranges,
@@ -249,7 +259,7 @@ def run_export(req: ExportRequest, progress_callback=None):
                     render_path,
                     segments,
                     resolution=req.resolution,
-                    format_hint=req.format,
+                    format_hint=container,
                     aspect_ratio=req.aspectRatio,
                     reframe=req.reframe.model_dump() if req.reframe else None,
                     muted_ranges=muted_ranges,
@@ -262,7 +272,7 @@ def run_export(req: ExportRequest, progress_callback=None):
         # Background removal runs after the edited render so cuts, crops, captions, and mutes are preserved.
         if req.backgroundRemoval and req.backgroundRemoval.enabled:
             progress(72, "Removing background")
-            background_output = output + ".bg.mp4"
+            background_output = str(Path(staging) / ("background" + destination.suffix))
             replacement_value = req.backgroundRemoval.imagePath or req.backgroundRemoval.color
 
             def background_progress(percent: int):
@@ -296,7 +306,7 @@ def run_export(req: ExportRequest, progress_callback=None):
                 cleaned_audio = os.path.join(tmp_dir, "cleaned.wav")
                 clean_audio(output, cleaned_audio)
 
-                muxed_path = output + ".muxed.mp4"
+                muxed_path = str(Path(staging) / ("enhanced" + destination.suffix))
                 _mux_audio(output, cleaned_audio, muxed_path)
 
                 os.replace(muxed_path, output)

@@ -3,6 +3,11 @@ Generate caption files (SRT, VTT, ASS) from word-level timestamps.
 """
 
 import logging
+import math
+import re
+from bisect import bisect_left, bisect_right
+from html import escape
+from itertools import accumulate
 from pathlib import Path
 from typing import List, Optional, Sequence
 
@@ -19,54 +24,94 @@ def project_words_to_export_timeline(
     projected: List[dict] = []
     output_offset = 0.0
 
+    # Find just the overlapping words even when the requested spans are in
+    # another order. Cumulative end times also handle overlapping speakers.
+    starts = [float(word["start"]) for word in words]
+    ordered = all(a <= b for a, b in zip(starts, starts[1:]))
+    ends = list(accumulate((float(word["end"]) for word in words), max))
+    # A word can straddle a cut in an overlapping speaker's turn. Preserve
+    # that word once, extending the newly projected copy across the join.
+    continuing: dict[int, dict] = {}
+    previous_end = 0.0
     for segment in keep_segments:
         segment_start = float(segment["start"])
         segment_end = float(segment["end"])
 
-        for index, word in enumerate(words):
+        if segment_start < previous_end:
+            continuing.clear()  # A reordered or repeated passage is a separate occurrence.
+        next_continuing: dict[int, dict] = {}
+        first = bisect_right(ends, segment_start) if ordered else 0
+        stop = bisect_left(starts, segment_end) if ordered else len(words)
+        for index in range(first, stop):
             if index in deleted_indices:
                 continue
+            word = words[index]
 
             overlap_start = max(float(word["start"]), segment_start)
             overlap_end = min(float(word["end"]), segment_end)
             if overlap_end <= overlap_start:
                 continue
 
-            projected.append(
-                {
-                    **word,
-                    "start": round(output_offset + overlap_start - segment_start, 6),
-                    "end": round(output_offset + overlap_end - segment_start, 6),
-                }
-            )
+            projected_word = continuing.get(index)
+            if projected_word is None:
+                projected_word = {**word, "start": round(output_offset + overlap_start - segment_start, 6)}
+                projected.append(projected_word)
+            projected_word["end"] = round(output_offset + overlap_end - segment_start, 6)
+            if float(word["end"]) > segment_end:
+                next_continuing[index] = projected_word
 
+        continuing = next_continuing
+        previous_end = segment_end
         output_offset += segment_end - segment_start
 
     return projected
 
 
+def _time_parts(seconds: float, scale: int) -> tuple[int, int, int, int]:
+    whole, fraction = divmod(math.floor(max(0, seconds) * scale + 0.5), scale)
+    hours, remainder = divmod(whole, 3600)
+    minutes, seconds = divmod(remainder, 60)
+    return hours, minutes, seconds, fraction
+
+
 def _format_srt_time(seconds: float) -> str:
-    h = int(seconds // 3600)
-    m = int((seconds % 3600) // 60)
-    s = int(seconds % 60)
-    ms = int((seconds % 1) * 1000)
+    h, m, s, ms = _time_parts(seconds, 1000)
     return f"{h:02d}:{m:02d}:{s:02d},{ms:03d}"
 
 
 def _format_vtt_time(seconds: float) -> str:
-    h = int(seconds // 3600)
-    m = int((seconds % 3600) // 60)
-    s = int(seconds % 60)
-    ms = int((seconds % 1) * 1000)
-    return f"{h:02d}:{m:02d}:{s:02d}.{ms:03d}"
+    return _format_srt_time(seconds).replace(",", ".")
 
 
 def _format_ass_time(seconds: float) -> str:
-    h = int(seconds // 3600)
-    m = int((seconds % 3600) // 60)
-    s = int(seconds % 60)
-    cs = int((seconds % 1) * 100)
+    h, m, s, cs = _time_parts(seconds, 100)
     return f"{h}:{m:02d}:{s:02d}.{cs:02d}"
+
+
+def _caption_chunks(words: List[dict], deleted: Optional[set], limit: int):
+    """Break at sentences, pauses and speaker changes before the hard cap."""
+    chunk = []
+    length = 0
+    for index, word in enumerate(words):
+        if deleted and index in deleted:
+            continue
+        text = " ".join(word["word"].split())
+        if not text or word["end"] <= word["start"]:
+            continue
+        if chunk:
+            previous = chunk[-1][1]
+            if (len(chunk) >= max(1, limit) or length + len(text) >= 44
+                    or word["start"] - previous["end"] > 0.65
+                    or word["end"] - chunk[0][1]["start"] > 4.5
+                    or word.get("speaker") != previous.get("speaker")
+                    or re.search(r'''[.!?…。！？]["')”’»]*$''', previous["word"])):
+                yield chunk
+                chunk = []
+                length = 0
+        length += len(text) + int(bool(chunk))
+        chunk.append((index, {**word, "word": text}))
+    if chunk:
+        yield chunk
 
 
 def _hex_to_ass_color(value: str, alpha: str = "00") -> str:
@@ -105,19 +150,13 @@ def generate_srt(
     words_per_line: int = 8,
 ) -> str:
     """Generate SRT caption content from word-level timestamps."""
-    deleted_indices = deleted_indices or set()
-    active_words = [(i, w) for i, w in enumerate(words) if i not in deleted_indices]
 
     lines = []
     counter = 1
-    for chunk_start in range(0, len(active_words), words_per_line):
-        chunk = active_words[chunk_start:chunk_start + words_per_line]
-        if not chunk:
-            continue
-
+    for chunk in _caption_chunks(words, deleted_indices, words_per_line):
         start_time = chunk[0][1]["start"]
-        end_time = chunk[-1][1]["end"]
-        text = " ".join(w["word"] for _, w in chunk)
+        end_time = max(word["end"] for _, word in chunk)
+        text = escape(" ".join(w["word"] for _, w in chunk), quote=False)
 
         lines.append(str(counter))
         lines.append(f"{_format_srt_time(start_time)} --> {_format_srt_time(end_time)}")
@@ -134,18 +173,12 @@ def generate_vtt(
     words_per_line: int = 8,
 ) -> str:
     """Generate WebVTT caption content."""
-    deleted_indices = deleted_indices or set()
-    active_words = [(i, w) for i, w in enumerate(words) if i not in deleted_indices]
 
     lines = ["WEBVTT", ""]
-    for chunk_start in range(0, len(active_words), words_per_line):
-        chunk = active_words[chunk_start:chunk_start + words_per_line]
-        if not chunk:
-            continue
-
+    for chunk in _caption_chunks(words, deleted_indices, words_per_line):
         start_time = chunk[0][1]["start"]
-        end_time = chunk[-1][1]["end"]
-        text = " ".join(w["word"] for _, w in chunk)
+        end_time = max(word["end"] for _, word in chunk)
+        text = escape(" ".join(w["word"] for _, w in chunk), quote=False)
 
         lines.append(f"{_format_vtt_time(start_time)} --> {_format_vtt_time(end_time)}")
         lines.append(text)
@@ -161,8 +194,6 @@ def generate_ass(
     style: Optional[dict] = None,
 ) -> str:
     """Generate ASS subtitle content with styling."""
-    deleted_indices = deleted_indices or set()
-    active_words = [(i, w) for i, w in enumerate(words) if i not in deleted_indices]
 
     s = style or {}
     font = s.get("fontName", "Arial")
@@ -191,13 +222,9 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 """
 
     events = []
-    for chunk_start in range(0, len(active_words), words_per_line):
-        chunk = active_words[chunk_start:chunk_start + words_per_line]
-        if not chunk:
-            continue
-
+    for chunk in _caption_chunks(words, deleted_indices, words_per_line):
         start_time = chunk[0][1]["start"]
-        end_time = chunk[-1][1]["end"]
+        end_time = max(word["end"] for _, word in chunk)
         if use_word_highlight:
             text = " ".join(
                 f"{{\\k{max(1, int((w['end'] - w['start']) * 100))}}}{_escape_ass_text(w['word'])}"

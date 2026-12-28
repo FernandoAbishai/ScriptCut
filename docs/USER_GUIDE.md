@@ -38,14 +38,22 @@ Choose **Try sample project** on Home. Select **Well,** in the transcript and ch
 4. Select words with the mouse, or Tab to **Transcript words**, use the arrow keys to move the selection and hold Shift to extend it.
 5. Press Delete to cut selected words from the edit.
 6. Press Space to preview playback.
-7. Open **Export**, check the duration, output frame, captions and location, then click **Export Video**.
+7. Open **Export**. For a video, choose **Video**, check the duration, frame, captions and location, then click **Export Video**. For a sound file, choose **Audio · WAV** and click **Export WAV**.
 8. Use **Reveal in Finder** or **Open file** to find the finished file.
 
 Open **Review cuts** to see removed words and their source times. **Preview source** plays just the removed range, and **Restore cut** puts that range back in the edit.
 
+### Edit a voice recording or save a soundtrack
+
+Open **Edit a Video** and choose a WAV, M4A, MP3 or FLAC recording. Select words, listen back and edit the transcript as usual.
+
+- **Audio · WAV** saves the edited audio at 48 kHz, 16-bit PCM. Cuts, mutes and room tone carry over. Use **Export text** separately for subtitles. You can also select this output to take the soundtrack from an edited video.
+- **Video** turns the recording into a 16:9, 9:16 or square waveform video. The preview uses an amplitude overview. Export draws each frame from the edited audio, so the bars can look different. Choose captions and optional chapters before rendering.
+- **Draft clip** uses the same waveform for audio-only sources. Choose the frame shape and review the beginning and end before exporting.
+
 ### Correct the transcript
 
-Press **⌘F** to search. An unaccented search such as “edicion” also finds “edición”. Double-click a word or press Enter with a single word selected. Choose **Apply correction** to change the transcript and captions while keeping the recorded voice and timing. To fix a recurring name, check the exact match count before replacing all. **⌘Z** undoes the change. **?** opens the shortcuts.
+Press **⌘F** to search. An unaccented search such as “edicion” also finds “edición”. Double-click a word or press Enter with a single word selected. Choose **Apply correction** to change the transcript and captions while keeping the recorded voice and timing. To fix a recurring name, check the exact match count before replacing all. You can search for a corrected phrase such as “Nueva York” even if both words share one timestamp. **⌘Z** undoes the change. **?** opens the shortcuts.
 
 ### Mark chapters and deliver text
 

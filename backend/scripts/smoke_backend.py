@@ -187,7 +187,7 @@ class BackendSmokeTests(unittest.TestCase):
 
             with (
                 patch.object(video_editor, "_find_ffmpeg", return_value="ffmpeg"),
-                patch.object(video_editor, "_has_audio_stream", return_value=False),
+                patch.object(video_editor, "_media_tracks", return_value=(True, False)),
                 patch.object(video_editor, "_run_ffmpeg", fake_run_ffmpeg),
             ):
                 result = video_editor.export_reencode(
@@ -217,7 +217,7 @@ class BackendSmokeTests(unittest.TestCase):
 
             with (
                 patch.object(video_editor, "_find_ffmpeg", return_value="ffmpeg"),
-                patch.object(video_editor, "_has_audio_stream", return_value=False),
+                patch.object(video_editor, "_media_tracks", return_value=(True, False)),
                 patch.object(video_editor, "_run_ffmpeg", fake_run_ffmpeg),
             ):
                 video_editor.export_reencode_with_subs(

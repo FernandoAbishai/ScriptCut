@@ -26,6 +26,7 @@ const {
   getClipTranscript,
   getClipDraftReadinessScore,
   buildClipExportCaptionWords,
+  getClipExcludedIndices,
   getClipExportSegments,
   getWordIndicesForClip,
   invalidateClipDraftsForTimelineChange,
@@ -173,6 +174,18 @@ assert.deepEqual(
 assert.deepEqual(
   buildClipExportCaptionWords(words, draft, clipSegments, new Set([3])),
   [{ word: 'This', start: 0, end: 0.4, confidence: 1 }],
+);
+
+assert.deepEqual([...getClipExcludedIndices([{ wordIndices: [4, 7] }], [2, 4])], [2, 4, 7]);
+const overlapping = [
+  { word: 'Una', start: 0, end: 3 },
+  { word: 'Otra', start: 0.25, end: 0.75 },
+  { word: 'Corte', start: 1, end: 2 },
+];
+assert.deepEqual(
+  buildClipExportCaptionWords(overlapping, { startWordIndex: 0, endWordIndex: 2 },
+    [{ start: 0, end: 1 }, { start: 2, end: 3 }]),
+  [{ word: 'Una', start: 0, end: 2 }, overlapping[1]],
 );
 
 const weakScore = getClipDraftReadinessScore(draft, words, '/tmp/video.mp4');

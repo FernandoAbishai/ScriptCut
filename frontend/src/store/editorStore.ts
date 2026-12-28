@@ -66,7 +66,7 @@ interface EditorActions {
   setExportOptions: (options: ProjectExportOptions | ((current: ProjectExportOptions) => ProjectExportOptions)) => void;
   setSelectedWordIndices: (indices: number[]) => void;
   setHoveredWordIndex: (index: number | null) => void;
-  saveChapter: (chapter: Chapter) => void;
+  saveChapter: (chapter: Chapter) => boolean;
   removeChapter: (id: string) => void;
   correctWord: (index: number, text: string, all?: boolean) => void;
   deleteSelectedWords: () => void;
@@ -257,10 +257,11 @@ export const useEditorStore = create<EditorState & EditorActions>()(
       saveChapter: (chapter) => {
         const { chapters, duration } = get();
         const [next] = normalizeChapters([chapter]);
-        if (!next || next.time >= duration ||
-          chapters.some((entry) => entry.id !== next.id && entry.time === next.time)) return;
+        if (!next || Math.round(next.time * 1000) >= Math.round(duration * 1000) ||
+          chapters.some((entry) => entry.id !== next.id && entry.time === next.time)) return false;
         const others = chapters.filter((entry) => entry.id !== next.id);
         set({ chapters: [...others, next].sort((a, b) => a.time - b.time) });
+        return true;
       },
       removeChapter: (id) => set((state) => ({
         chapters: state.chapters.filter((entry) => entry.id !== id),

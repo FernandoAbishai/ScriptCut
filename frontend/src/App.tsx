@@ -1,4 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useState, useRef, type RefObject } from 'react';
+import { useAIJobController } from './features/ai/useAIJobController';
 import { useClipExportController } from './features/clips/useClipExportController';
 import { useShallow } from 'zustand/react/shallow';
 import ChaptersPanel, { ChapterDialog } from './components/ChaptersPanel';
@@ -9,6 +10,7 @@ import type { TextFormat } from './utils/textDelivery';
 import { useEditorStore } from './store/editorStore';
 import { useAIStore } from './store/aiStore';
 import VideoPlayer from './components/VideoPlayer';
+import { useWaveformData } from './hooks/useWaveformData';
 import TranscriptEditor from './components/TranscriptEditor';
 import WaveformTimeline from './components/WaveformTimeline';
 import EditorTaskHeader from './components/EditorTaskHeader';
@@ -179,6 +181,8 @@ export default function App() {
     transcriptionModel,
     onCompleted: handleTranscriptionCompleted,
   });
+  const waveform = useWaveformData();
+  const aiJobController = useAIJobController({ backendUrl });
   const clipExportController = useClipExportController({ setCreatorNotice });
   const clipExportRunning = clipExportController.exportBusy;
   const fullVideoExportController = useFullVideoExportController({ backendUrl, workspaceRevision });
@@ -413,6 +417,7 @@ export default function App() {
         const snapshot = createProjectSnapshot();
         if (snapshot) rememberProject(savedPath, snapshot, 'project');
         window.setTimeout(() => setManualSaveStatus('idle'), 1800);
+        if (leaveAction) continueNavigation(leaveAction);
       }
     } catch (err) {
       console.error('Failed to save project:', err);
@@ -664,6 +669,12 @@ export default function App() {
     setCreatorNotice(null);
     setBrowserUploadError('');
     setBrowserUploadName('');
+  };
+
+  const continueNavigation = (action: 'open' | 'home') => {
+    setLeaveAction(null);
+    if (action === 'home') goHome();
+    else void handleOpenFile(currentWorkflowIntent);
   };
 
   const togglePanel = (panel: Panel) => {
@@ -970,13 +981,14 @@ export default function App() {
         </div>
       )}
 
-      <main className="workspace-body" aria-label="Video editor">
+      <main className="workspace-body" aria-label="Video editor"
+        inert={(openingMedia || isBrowserUploading) && !isTranscribing}>
         <div className="workspace-editing">
           <div className="workspace-panes">
             <section className="workspace-preview" aria-labelledby="workspace-preview-heading">
               <h2 id="workspace-preview-heading" className="workspace-pane-heading">Preview</h2>
               <div className="min-h-0 flex-1">
-                <VideoPlayer />
+                <VideoPlayer peaks={waveform.peaks} />
               </div>
             </section>
 
@@ -1050,7 +1062,7 @@ export default function App() {
             </section>
           </div>
           <section className="workspace-timeline" aria-label="Timeline">
-            <WaveformTimeline onChapter={showChapterEditor} />
+            <WaveformTimeline onChapter={showChapterEditor} waveform={waveform} />
           </section>
         </div>
 
@@ -1063,7 +1075,7 @@ export default function App() {
           >
             {activePanel !== 'ai' && (
               <div className="workspace-inspector-bar">
-                <h2 className="text-sm font-semibold">{activePanel === 'export' ? 'Export Video' : sidePanelLabel}</h2>
+                <h2 className="text-sm font-semibold">{sidePanelLabel}</h2>
                 <button
                   type="button"
                   onClick={closePanel}
@@ -1080,6 +1092,7 @@ export default function App() {
                   key={workspaceRevision}
                   mode={editorWorkflow === 'short' ? 'clips' : 'general'}
                   clipExportController={clipExportController}
+                  aiJobController={aiJobController}
                   onClose={closePanel}
                   draftToPrepare={draftToPrepare}
                   onDraftClip={openTranscriptClipDraft}
@@ -1096,15 +1109,14 @@ export default function App() {
       {textDelivery && <TextDeliveryDialog initial={textDelivery} onClose={() => setTextDelivery(null)} />}
       <CreatorDialog open={!!leaveAction} title="Leave without saving?"
         description="This session has no current autosave. Save a project first to keep these changes."
-        onClose={() => setLeaveAction(null)}>
+        onClose={() => { if (manualSaveStatus !== 'saving') setLeaveAction(null); }}>
+        {manualSaveStatus === 'error' && <p role="alert" className="text-sm text-editor-danger">Couldn’t save. Choose a writable location and try again.</p>}
         <div className="studio-dialog-actions">
-          <button className="studio-quiet" onClick={() => setLeaveAction(null)}>Cancel</button>
-          <button className="studio-quiet" onClick={() => {
-            setLeaveAction(null);
-            if (leaveAction === 'home') goHome();
-            else void handleOpenFile(currentWorkflowIntent);
-          }}>Leave</button>
-          <button className="studio-primary" onClick={() => { setLeaveAction(null); void handleSaveProject(); }}>Save Project</button>
+          <button className="studio-quiet" disabled={manualSaveStatus === 'saving'} onClick={() => setLeaveAction(null)}>Cancel</button>
+          <button className="studio-quiet" disabled={manualSaveStatus === 'saving'}
+            onClick={() => { if (leaveAction) continueNavigation(leaveAction); }}>Leave</button>
+          <button className="studio-primary" disabled={manualSaveStatus === 'saving'}
+            onClick={() => void handleSaveProject()}>{manualSaveStatus === 'saving' ? 'Saving…' : 'Save Project'}</button>
         </div>
       </CreatorDialog>
       <CreatorDialog

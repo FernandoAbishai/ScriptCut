@@ -63,19 +63,27 @@ export function buildEditedText(
     const range = kept[span];
     if (!range || word.end <= range.start) continue;
     const start = Math.round((offset + Math.max(0, word.start - range.start)) * 1000);
-    const end = Math.round((offset + Math.min(range.end, word.end) - range.start) * 1000);
+    // A longer, overlapping word can survive on both sides of another
+    // speaker's cut. Concatenation makes its fragments contiguous in the edit.
+    let endTime = offset + Math.min(range.end, word.end) - range.start;
+    let lastSpan = span;
+    while (kept[lastSpan + 1] && kept[lastSpan + 1].start < word.end) {
+      const next = kept[++lastSpan];
+      endTime += Math.min(next.end, word.end) - next.start;
+    }
+    const end = Math.round(endTime * 1000);
     if (startParagraph || word.speaker !== priorSpeaker) paragraphs.push(text);
     else paragraphs[paragraphs.length - 1] += ' ' + text;
     startParagraph = false;
     const previous = cues[cues.length - 1];
     const newCue = !previous || cueSpan !== span || word.speaker !== priorSpeaker || start - previous.end > 650
       || end - previous.start > 4500 || cueWordCount >= 8 || previous.text.length + text.length >= 44
-      || /[.!?…。！？]["')”’]*$/u.test(previous.text);
+      || /[.!?…。！？]["')”’»]*$/u.test(previous.text);
     priorSpeaker = word.speaker;
     if (end <= start) continue;
     if (newCue && (!previous || end > previous.end)) {
       cues.push({ start: Math.max(start, previous?.end ?? 0), end, text });
-      cueSpan = span;
+      cueSpan = lastSpan;
       cueWordCount = 1;
     } else {
       previous.text += ' ' + text;

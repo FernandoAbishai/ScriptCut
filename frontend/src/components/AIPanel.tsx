@@ -6,6 +6,7 @@ import { Sparkles, Scissors, Film, Loader2, Check, X, Play, RotateCcw, Filter } 
 import type { ClipDraft, ClipSuggestion, EditPlanReviewDecision, EditPlanResult, EditPlanSuggestion, FillerReviewDecision, FillerWordResult, Word } from '../types/project';
 import {
   buildClipExportCaptionWords,
+  getClipExcludedIndices,
   getClipExportSegments,
   getClipDraftUserEditResult,
   getClipDraftReadinessScore,
@@ -56,7 +57,8 @@ import {
 } from '../features/clips/clipExportFiles';
 import type { BackgroundCapabilities } from '../features/clips/types';
 import {
-  useAIJobController,
+  AIJobCanceled,
+  type useAIJobController,
   type ActiveAIJob,
   type AIJobContext,
 } from '../features/ai/useAIJobController';
@@ -81,7 +83,8 @@ type ClipMetadataResult = {
 
 function getPublishingWords(draft: ClipDraft, words: Word[]) {
   const { deletedRanges, getCaptionHiddenIndices } = useEditorStore.getState();
-  return buildClipExportCaptionWords(words, draft, getClipExportSegments(draft, deletedRanges), new Set(getCaptionHiddenIndices()));
+  return buildClipExportCaptionWords(words, draft, getClipExportSegments(draft, deletedRanges),
+    getClipExcludedIndices(deletedRanges, getCaptionHiddenIndices()));
 }
 
 function getClipMetadataInputFingerprint(draft: ClipDraft, words: Word[]) {
@@ -95,13 +98,14 @@ export type AIPanelMode = 'general' | 'clips';
 
 type AIPanelProps = {
   clipExportController: ClipExportController;
+  aiJobController: ReturnType<typeof useAIJobController>;
   mode?: AIPanelMode;
   onClose: () => void;
   draftToPrepare: string | null;
   onDraftClip: (selection: TranscriptSelectionSummary) => void;
 };
 
-export default function AIPanel({ mode = 'general', onClose, draftToPrepare, onDraftClip, clipExportController }: AIPanelProps) {
+export default function AIPanel({ mode = 'general', onClose, draftToPrepare, onDraftClip, clipExportController, aiJobController }: AIPanelProps) {
   const {
     words,
     videoPath,
@@ -178,7 +182,7 @@ export default function AIPanel({ mode = 'general', onClose, draftToPrepare, onD
     clearActiveAIJob,
     retryAIJob: retryAIJobTransport,
     startAIJob: startAIJobTransport,
-  } = useAIJobController({ backendUrl });
+  } = aiJobController;
   const {
     batchExportProgress,
     cancelDraftExport,
@@ -467,6 +471,7 @@ export default function AIPanel({ mode = 'general', onClose, draftToPrepare, onD
       if (!isCurrentClipWorkspace()) return;
       setEditPlanResult(data);
     } catch (err) {
+      if (err instanceof AIJobCanceled) return;
       console.error(err);
       setCreatorNotice({ ...getCreatorErrorPresentation('ai-action', err), onDismiss: () => setCreatorNotice(null) });
     }
@@ -528,6 +533,7 @@ export default function AIPanel({ mode = 'general', onClose, draftToPrepare, onD
         setClipStage('prepare');
       }
     } catch (err) {
+      if (err instanceof AIJobCanceled) return;
       console.error(err);
       setCreatorNotice({ ...getCreatorErrorPresentation('ai-action', err), onDismiss: () => setCreatorNotice(null) });
     }
@@ -600,6 +606,7 @@ export default function AIPanel({ mode = 'general', onClose, draftToPrepare, onD
       if (!isCurrentClipWorkspace()) return;
       setFillerResult(data);
     } catch (err) {
+      if (err instanceof AIJobCanceled) return;
       console.error(err);
       setCreatorNotice({ ...getCreatorErrorPresentation('ai-action', err), onDismiss: () => setCreatorNotice(null) });
     }
@@ -632,6 +639,7 @@ export default function AIPanel({ mode = 'general', onClose, draftToPrepare, onD
       );
       applyClipDiscoveryResult(data);
     } catch (err) {
+      if (err instanceof AIJobCanceled) return;
       console.error(err);
       setCreatorNotice({ ...getCreatorErrorPresentation('ai-action', err), onDismiss: () => setCreatorNotice(null) });
     }
@@ -783,7 +791,7 @@ export default function AIPanel({ mode = 'general', onClose, draftToPrepare, onD
     () => getClipQueueSummary(clipDrafts, retryableDraftIds),
     [clipDrafts, retryableDraftIds],
   );
-  const approvedReviewCount = clipQueueSummary.prepare;
+  const approvedReviewCount = Object.values(clipReviewDecisions).filter((status) => status === 'approved').length;
   const readyDraftCount = useMemo(
     () => clipDrafts.filter(
       (draft) =>
@@ -1044,6 +1052,7 @@ export default function AIPanel({ mode = 'general', onClose, draftToPrepare, onD
         if (!patch) throw new Error('Publishing copy generation returned no usable copy.');
         updateClipDraft(currentDraft.id, patch);
       } catch (err) {
+        if (err instanceof AIJobCanceled) return;
         console.error(err);
         setCreatorNotice({ ...getCreatorErrorPresentation('ai-action', err), onDismiss: () => setCreatorNotice(null) });
       } finally {
@@ -1102,6 +1111,7 @@ export default function AIPanel({ mode = 'general', onClose, draftToPrepare, onD
         updateClipDraft(currentDraft.id, patch);
       }
     } catch (err) {
+      if (err instanceof AIJobCanceled) return;
       console.error(err);
       setCreatorNotice({ ...getCreatorErrorPresentation('ai-action', err), onDismiss: () => setCreatorNotice(null) });
     }
@@ -1497,6 +1507,7 @@ export default function AIPanel({ mode = 'general', onClose, draftToPrepare, onD
                 pendingItems={pendingReviewItems}
                 skippedItems={skippedReviewItems}
                 approvedClipCount={approvedReviewCount}
+                hasDraftsToPrepare={clipQueueSummary.prepare > 0}
                 activePreviewKey={activeReviewPreviewKey}
                 words={words}
                 onPreview={handlePreviewClip}
@@ -1756,6 +1767,7 @@ function AIJobStatusCard({
           style={{ width: `${Math.max(0, Math.min(100, job.progress || 0))}%` }}
         />
       </div>
+      {canCancel && job.cancelError && <p role="alert" className="text-editor-warning">{job.cancelError}</p>}
       {latestLogs.length > 0 && (
         <details className="text-[11px] text-editor-text-muted">
           <summary className="cursor-pointer select-none">Logs</summary>

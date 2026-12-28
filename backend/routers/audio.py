@@ -48,7 +48,7 @@ async def clean_audio_endpoint(req: AudioCleanRequest):
         return {
             "status": "ok",
             "output_path": output,
-            "engine": "deepfilternet" if is_deepfilter_available() else "ffmpeg_anlmdn",
+            "engine": "deepfilternet" if is_deepfilter_available() else "ffmpeg_afftdn",
         }
     except Exception as e:
         logger.error(f"Audio cleaning failed: {e}", exc_info=True)

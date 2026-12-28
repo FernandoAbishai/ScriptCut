@@ -8,6 +8,7 @@ export interface ClipReviewWorkspaceProps {
   pendingItems: ClipSuggestion[];
   skippedItems: ClipSuggestion[];
   approvedClipCount: number;
+  hasDraftsToPrepare: boolean;
   activePreviewKey?: string | null;
   words: Word[];
   onPreview: (clip: ClipSuggestion) => void;
@@ -22,6 +23,7 @@ export default function ClipReviewWorkspace({
   pendingItems,
   skippedItems,
   approvedClipCount,
+  hasDraftsToPrepare,
   activePreviewKey,
   words,
   onPreview,
@@ -61,8 +63,9 @@ export default function ClipReviewWorkspace({
 
       {pendingItems.length === 0 && (
         <div className="space-y-2 rounded bg-editor-surface px-3 py-3 text-xs text-editor-text-muted">
-          <p>{approvedClipCount > 0 ? 'All moments are reviewed.' : 'All found moments were skipped.'}</p>
-          {approvedClipCount > 0 ? (
+          <p>{approvedClipCount > 0 ? 'All moments are reviewed.'
+            : skippedItems.length > 0 ? 'All found moments were skipped.' : 'No suggestions to review.'}</p>
+          {hasDraftsToPrepare ? (
             <button
               onClick={onPrepareApproved}
               className="rounded bg-editor-success/20 px-2 py-1.5 text-editor-success hover:bg-editor-success/30"

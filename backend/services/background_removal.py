@@ -210,18 +210,17 @@ def _check_canceled(progress_callback=None) -> None:
 
 
 def _mux_original_audio(video_path: str, source_audio_path: str, output_path: str) -> None:
+    webm = Path(output_path).suffix.lower() == ".webm"
+    codec_args = (["-c:v", "libvpx-vp9", "-crf", "30", "-b:v", "0", "-c:a", "libopus"] if webm else
+                  ["-c:v", "libx264", "-preset", "medium", "-crf", "18", "-c:a", "aac", "-movflags", "+faststart"])
     cmd = [
         find_ffmpeg(), "-y",
         "-i", video_path,
         "-i", source_audio_path,
         "-map", "0:v:0",
         "-map", "1:a:0?",
-        "-c:v", "libx264",
-        "-preset", "medium",
-        "-crf", "18",
-        "-c:a", "aac",
+        *codec_args,
         "-shortest",
-        "-movflags", "+faststart",
         output_path,
     ]
     result = subprocess.run(cmd, capture_output=True, text=True)
