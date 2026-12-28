@@ -19,12 +19,12 @@ That starts the local backend, frontend, and Electron desktop app.
 
 ## Current release identity
 
-The current product version is `0.1.0`. The supported public release channel is alpha only. The live current public release is determined by the official GitHub Releases feed and its published release state; this guide intentionally does not hard-code a current public alpha tag.
+The current product version is `1.0.0`. The supported public release channel is alpha only. The live current public release is determined by the official GitHub Releases feed and its published release state; this guide intentionally does not hard-code a current public alpha tag.
 
 The installed application and the public release are intentionally separate identities:
 
-- `package.json.version`, Electron `app.getVersion()`, `CFBundleShortVersionString`, and the renderer product version all represent `productVersion` (`0.1.0`).
-- The GitHub tag and public DMG filename represent `releaseTag` (`v0.1.0-alpha.<n>` and `ScriptCut-v0.1.0-alpha.<n>-arm64.dmg`).
+- `package.json.version`, Electron `app.getVersion()`, `CFBundleShortVersionString`, and the renderer product version all represent `productVersion` (`1.0.0`).
+- The GitHub tag and public DMG filename represent `releaseTag` (`v1.0.0-alpha.<n>` and `ScriptCut-v1.0.0-alpha.<n>-arm64.dmg`).
 - `sourceCommit` is the full 40-character Git SHA recorded in release metadata. Artifact identity is the exact filename, byte count, and SHA-256.
 
 The prerelease tag must not be placed in the package version or macOS short version. `CFBundleVersion` remains the exact Electron Builder-emitted value recorded from each native candidate; the current release contract does not add a separate build counter. Beta, RC, and stable validators/publication are not currently supported; their naming can remain future-compatible.
@@ -116,7 +116,7 @@ Use `npm run dist:dir` when you only need an unpacked app bundle for local QA.
 
 The dedicated `.github/workflows/release-unsigned.yml` workflow is `workflow_dispatch` only. It builds on a native `macos-15` arm64 runner using the existing `npm run release:rc:arm64` candidate machinery, then stages the exact public DMG, public manifest, notes, checksum, and Sigstore attestation bundles. The resulting app uses an ad-hoc code signature for package integrity; the workflow name and input identifiers retain their existing compatibility names.
 
-Required inputs are `release_tag`, `publish`, `real_model`, and `confirmation`. Publication also requires the explicit human `creator_qualification` declaration `NOT_REQUIRED` or `PASSED_PHYSICAL_MAC`; the latter requires a non-empty `qualification_reference`. `NOT_REQUIRED` is valid only when [Release QA](./RELEASE_QA.md) says the physical creator gate is unnecessary. The declaration is not an automated physical test result. The tag must be `v<package.version>-alpha.<positive integer>` and must be greater than every existing alpha tag. `publish=false` is the safe dry-run mode: it may create attestations and a workflow artifact whose name includes `dry-run`, but it cannot create a tag, release, commit, or mutate `main`. Publication additionally requires `publish=true`, `real_model=true`, `confirmation=PUBLISH_UNSIGNED_ALPHA`, the workflow ref to be `main`, and a current `origin/main` equal to the dispatched commit. The publish job has contents write permission only, downloads the already verified artifact, creates a GitHub prerelease with `--prerelease --latest=false`, and runs the reusable `scripts/check-published-release.js` verifier after creation. It never rebuilds during publication.
+Required inputs are `release_tag`, `publish`, `real_model`, and `confirmation`. Publication also requires the explicit human `creator_qualification` declaration `NOT_REQUIRED` or `PASSED_PHYSICAL_MAC`; the latter requires a non-empty `qualification_reference`. `NOT_REQUIRED` is valid only when [Release QA](./RELEASE_QA.md) says the physical creator gate is unnecessary. The declaration is not an automated physical test result. The tag must be `v<package.version>-alpha.<positive integer>` and must be greater than every existing alpha iteration for the same product version. `publish=false` is the safe dry-run mode: it may create attestations and a workflow artifact whose name includes `dry-run`, but it cannot create a tag, release, commit, or mutate `main`. Publication additionally requires `publish=true`, `real_model=true`, `confirmation=PUBLISH_UNSIGNED_ALPHA`, the workflow ref to be `main`, and a current `origin/main` equal to the dispatched commit. The publish job has contents write permission only, downloads the already verified artifact, creates a GitHub prerelease with `--prerelease --latest=false`, and runs the reusable `scripts/check-published-release.js` verifier after creation. It never rebuilds during publication.
 
 ## Changelog and release lifecycle
 
@@ -190,7 +190,7 @@ authorized maintainer action and is not performed by this PR.
 Title:
 
 ```text
-ScriptCut v0.1.0-alpha.<n>
+ScriptCut v1.0.0-alpha.<n>
 ```
 
 Description:

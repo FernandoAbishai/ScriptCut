@@ -31,6 +31,8 @@ type UseClipExportControllerOptions = {
   setCreatorNotice: (notice: CreatorNoticeData | null) => void;
 };
 
+export type ClipExportController = ReturnType<typeof useClipExportController>;
+
 export function useClipExportController({
   setCreatorNotice,
 }: UseClipExportControllerOptions) {
@@ -75,12 +77,13 @@ export function useClipExportController({
   }, [isCurrentClipWorkspace, setClipDrafts]);
 
   useEffect(() => {
-    if (!videoPath) return;
-    setClipExportDirectory((current) => current || getPathDirectory(videoPath));
+    setClipExportDirectory(window.localStorage.getItem(CLIP_EXPORT_DIRECTORY_KEY)
+      || (videoPath ? getPathDirectory(videoPath) : ''));
   }, [videoPath]);
 
   useEffect(() => {
     setClipExportOutputs({});
+    setClipExportJobs({});
   }, [clipWorkspaceEpoch]);
 
   const exportCandidateDrafts = useMemo(
@@ -163,7 +166,7 @@ export function useClipExportController({
   const handleExportClip = useCallback(
     async (
       clip: ClipSuggestion,
-      settings?: Pick<ClipDraft, 'format' | 'resolution' | 'aspectRatio' | 'reframe' | 'enhanceAudio' | 'captions' | 'captionStyle' | 'backgroundRemoval' | 'id' | 'exportDirectory'>,
+      settings?: Pick<ClipDraft, 'format' | 'resolution' | 'aspectRatio' | 'reframe' | 'enhanceAudio' | 'captions' | 'captionStyle' | 'backgroundRemoval' | 'id'>,
       silent = false,
     ) => {
       try {
@@ -182,7 +185,8 @@ export function useClipExportController({
         const format = settings?.format ?? 'mp4';
         const aspectRatio = settings?.aspectRatio ?? SHORTS_DRAFT_DEFAULTS.aspectRatio;
         const captions = settings?.captions ?? SHORTS_DRAFT_DEFAULTS.captions;
-        const outputDirectory = settings?.exportDirectory || clipExportDirectory || getPathDirectory(videoPath);
+        // A project can come from another Mac. Write only to the folder shown in this workspace.
+        const outputDirectory = clipExportDirectory || getPathDirectory(videoPath);
         if (!outputDirectory) throw new Error('Choose an export folder before exporting this clip.');
         const outputPath = buildClipOutputPath(outputDirectory, clip.title, format, settings?.id);
         const captionHidden = new Set(getCaptionHiddenIndices());
@@ -206,7 +210,8 @@ export function useClipExportController({
             input_path: videoPath,
             output_path: outputPath,
             keep_segments: keepSegments,
-            mode: keepSegments.length === 1 && aspectRatio === 'source' && format === 'mp4' && captions !== 'burn-in' ? 'fast' : 'reencode',
+            // A clip can start between keyframes, even in the original framing.
+            mode: 'reencode',
             resolution: settings?.resolution ?? '1080p',
             aspectRatio,
             reframe: settings?.reframe ?? (aspectRatio === 'vertical' ? SHORTS_DRAFT_DEFAULTS.reframe : undefined),
@@ -459,6 +464,8 @@ export function useClipExportController({
           videoPath,
           results,
           words,
+          deletedRanges,
+          hiddenIndices: new Set(getCaptionHiddenIndices()),
           plannedDraftIds: exportableDrafts.map((draft) => draft.id),
           remainingDraftIds: remainingDrafts.map((draft) => draft.id),
           stopped,
@@ -495,6 +502,8 @@ export function useClipExportController({
   }, [
     clipDrafts,
     clipExportDirectory,
+    deletedRanges,
+    getCaptionHiddenIndices,
     exportBusy,
     handleExportClip,
     setCreatorNotice,

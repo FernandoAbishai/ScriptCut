@@ -1,5 +1,8 @@
+import { normalizeCaptionStyle, oneOf } from '../utils/presentationSettings';
 import { useEffect, useRef, useState } from 'react';
 import { useEditorStore } from '../store/editorStore';
+import { normalizeChapters } from '../utils/chapters';
+import { SCRIPTCUT_PRODUCT_VERSION } from '../utils/releaseInfo';
 import { useAIStore } from '../store/aiStore';
 import type { ClipDraft, ClipSuggestion, DeletedRange, EditOperation, EditPlanResult, FillerWordResult, ProjectExportOptions, ProjectFile, Segment, Word } from '../types/project';
 import { normalizeClipReviewDecisions } from '../utils/clipWorkspace';
@@ -10,7 +13,7 @@ const AUTOSAVE_INTERVAL_MS = 5000;
 const PROJECT_APP = 'ScriptCut';
 const PROJECT_SCHEMA = 'scriptcut.project.v1';
 const PROJECT_VERSION = 1 as const;
-const PROJECT_APP_VERSION = '0.1.0';
+const PROJECT_APP_VERSION = SCRIPTCUT_PRODUCT_VERSION;
 const AUTOSAVE_INDEX_KEY = 'scriptcut.autosaves';
 const RECENT_PROJECTS_KEY = 'scriptcut.recent-projects';
 const AUTOSAVE_SNAPSHOT_COUNT = 3;
@@ -177,6 +180,7 @@ export function createProjectSnapshot() {
     videoPath: state.videoPath,
     words: state.words,
     segments: state.segments,
+    chapters: state.chapters,
     deletedRanges: state.deletedRanges,
     editOperations: state.editOperations,
     exportOptions: state.exportOptions,
@@ -231,6 +235,7 @@ export function normalizeProjectFile(raw: unknown): ProjectFile {
     videoPath: data.videoPath,
     words: normalizeWords(data.words),
     segments: normalizeSegments(data.segments || []),
+    chapters: normalizeChapters(data.chapters),
     deletedRanges: normalizeDeletedRanges(data.deletedRanges || []),
     editOperations: normalizeEditOperations(data.editOperations || []),
     exportOptions: normalizeExportOptions(data.exportOptions),
@@ -257,10 +262,6 @@ function normalizeExportOptions(options: ProjectExportOptions | undefined): Proj
   };
 }
 
-function oneOf<const T extends string>(value: unknown, allowed: readonly T[], fallback: T): T {
-  return allowed.includes(value as T) ? (value as T) : fallback;
-}
-
 function normalizeReframe(reframe: ProjectExportOptions['reframe'] | undefined) {
   if (!reframe || typeof reframe !== 'object') return { x: 50, y: 50 };
   return {
@@ -273,22 +274,6 @@ function clampPercent(value: unknown) {
   return Math.max(0, Math.min(100, typeof value === 'number' && Number.isFinite(value) ? value : 50));
 }
 
-function normalizeCaptionStyle(style: ProjectExportOptions['captionStyle'] | undefined) {
-  if (!style || typeof style !== 'object') return undefined;
-  return {
-    fontName: typeof style.fontName === 'string' ? style.fontName : 'Arial',
-    fontSize: finiteNumber(style.fontSize, 48),
-    fontColor: typeof style.fontColor === 'string' ? style.fontColor : '#ffffff',
-    backgroundColor: typeof style.backgroundColor === 'string' ? style.backgroundColor : '#000000',
-    position: oneOf(style.position, ['bottom', 'top', 'center'], 'bottom'),
-    bold: typeof style.bold === 'boolean' ? style.bold : true,
-    preset: style.preset ? oneOf(style.preset, ['clean', 'creator', 'karaoke'], 'clean') : undefined,
-    highlightColor: typeof style.highlightColor === 'string' ? style.highlightColor : undefined,
-    wordsPerLine: Number.isInteger(style.wordsPerLine) ? style.wordsPerLine : undefined,
-    animation: oneOf(style.animation, ['none', 'pop', 'karaoke'], 'none'),
-  };
-}
-
 function normalizeBackgroundRemoval(background: ProjectExportOptions['backgroundRemoval'] | undefined) {
   if (!background || typeof background !== 'object') return undefined;
   return {
@@ -297,10 +282,6 @@ function normalizeBackgroundRemoval(background: ProjectExportOptions['background
     color: typeof background.color === 'string' ? background.color : '#111827',
     imagePath: typeof background.imagePath === 'string' ? background.imagePath : undefined,
   };
-}
-
-function finiteNumber(value: unknown, fallback: number) {
-  return typeof value === 'number' && Number.isFinite(value) ? value : fallback;
 }
 
 function normalizeAIWorkspace(workspace: ProjectFile['aiWorkspace']) {
@@ -521,6 +502,7 @@ function sortForStableJson(value: unknown): unknown {
 export function useProjectAutosave() {
   const videoPath = useEditorStore((s) => s.videoPath);
   const words = useEditorStore((s) => s.words);
+  const chapters = useEditorStore((s) => s.chapters);
   const segments = useEditorStore((s) => s.segments);
   const deletedRanges = useEditorStore((s) => s.deletedRanges);
   const editOperations = useEditorStore((s) => s.editOperations);
@@ -535,6 +517,7 @@ export function useProjectAutosave() {
   const clipSuggestions = useAIStore((s) => s.clipSuggestions);
   const clipDrafts = useAIStore((s) => s.clipDrafts);
   const clipReviewDecisions = useAIStore((s) => s.clipReviewDecisions);
+  const writingKeyRef = useRef('');
   const lastSavedRef = useRef('');
   const pendingSaveRef = useRef<{ snapshot: ProjectFile; saveKey: string } | null>(null);
   const saveLoopRef = useRef<Promise<void> | null>(null);
@@ -566,7 +549,7 @@ export function useProjectAutosave() {
         while (pendingSaveRef.current) {
           const pending = pendingSaveRef.current;
           pendingSaveRef.current = null;
-          if (pending.saveKey === lastSavedRef.current) continue;
+          writingKeyRef.current = pending.saveKey;
 
           const snapshot = pending.snapshot;
           const path = getAutosavePath(snapshot.videoPath);
@@ -584,12 +567,12 @@ export function useProjectAutosave() {
                 : 0,
             });
             lastSavedRef.current = pending.saveKey;
-            if (currentVideoPathRef.current === snapshot.videoPath) {
+            if (currentVideoPathRef.current === snapshot.videoPath && !pendingSaveRef.current) {
               setAutosave({ status: 'saved', savedAt: snapshot.modifiedAt, path, error: '' });
             }
           } catch (err) {
             const message = err instanceof Error ? err.message : String(err);
-            if (currentVideoPathRef.current === snapshot.videoPath) {
+            if (currentVideoPathRef.current === snapshot.videoPath && !pendingSaveRef.current) {
               setAutosave({
                 status: 'error',
                 savedAt: '',
@@ -598,6 +581,8 @@ export function useProjectAutosave() {
               });
             }
             console.warn('Project autosave failed:', err);
+          } finally {
+            writingKeyRef.current = '';
           }
         }
       };
@@ -616,13 +601,20 @@ export function useProjectAutosave() {
         videoPath: snapshot.videoPath,
         words: snapshot.words,
         segments: snapshot.segments,
+        chapters: snapshot.chapters,
         deletedRanges: snapshot.deletedRanges,
         editOperations: snapshot.editOperations,
         exportOptions: snapshot.exportOptions,
         aiWorkspace: snapshot.aiWorkspace,
         language: snapshot.language,
       });
-      if (saveKey === lastSavedRef.current) return;
+      // An undo to the last saved edit still needs a write when a newer
+      // version is in flight. Only the latest requested revision may win.
+      if (writingKeyRef.current === saveKey) {
+        pendingSaveRef.current = null;
+        return;
+      }
+      if (!writingKeyRef.current && saveKey === lastSavedRef.current) return;
       if (pendingSaveRef.current?.saveKey === saveKey) return;
 
       pendingSaveRef.current = { snapshot, saveKey };
@@ -638,6 +630,7 @@ export function useProjectAutosave() {
     videoPath,
     words,
     segments,
+    chapters,
     deletedRanges,
     editOperations,
     exportOptions,

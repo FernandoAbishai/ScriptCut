@@ -1,6 +1,6 @@
-import { useCallback, useRef, useEffect } from 'react';
+import { useCallback, useRef, useEffect, useMemo } from 'react';
 import { useEditorStore } from '../store/editorStore';
-import { getPlayableSeekTime, getPreviewAudioLayer, type SeekDirection } from '../utils/playback';
+import { createPlaybackClock, getPreviewAudioLayer } from '../utils/playback';
 
 export function useVideoSync(videoRef: React.RefObject<HTMLVideoElement | null>) {
   const rafRef = useRef<number>(0);
@@ -16,6 +16,9 @@ export function useVideoSync(videoRef: React.RefObject<HTMLVideoElement | null>)
   const deletedRanges = useEditorStore((s) => s.deletedRanges);
   const editOperations = useEditorStore((s) => s.editOperations);
   const previewCuts = useEditorStore((s) => s.previewCuts && !s.previewSourceRange);
+  const duration = useEditorStore((s) => s.duration);
+  const clock = useMemo(() => createPlaybackClock(duration, deletedRanges, previewCuts), [duration, deletedRanges, previewCuts]);
+  const seekTo = useEditorStore((s) => s.requestSeek);
   const seekRequest = useEditorStore((s) => s.seekRequest);
   const lastSeekRequestRef = useRef<typeof seekRequest>(null);
   const previewRangeEnd = useEditorStore((s) => s.previewRangeEnd);
@@ -30,25 +33,24 @@ export function useVideoSync(videoRef: React.RefObject<HTMLVideoElement | null>)
     [setCurrentTime],
   );
 
-  const seekTo = useCallback(
-    (time: number, direction: SeekDirection = 'forward') => {
-      if (videoRef.current) {
-        const nextTime = getPlayableSeekTime(time, deletedRanges, previewCuts, direction);
-        videoRef.current.currentTime = nextTime;
-        publishCurrentTime(nextTime, true);
-      }
-    },
-    [videoRef, previewCuts, deletedRanges, publishCurrentTime],
-  );
+  const play = useCallback((video: HTMLVideoElement) => {
+    void video.play().catch((error) => {
+      // Opening another file or pausing can supersede a pending play().
+      if (error.name === 'AbortError') return;
+      clearPreviewRange();
+      setIsPlaying(false);
+      console.warn('Preview could not start', error);
+    });
+  }, [clearPreviewRange, setIsPlaying]);
 
   const togglePlay = useCallback(() => {
     if (!videoRef.current) return;
     if (videoRef.current.paused) {
-      videoRef.current.play();
+      play(videoRef.current);
     } else {
       videoRef.current.pause();
     }
-  }, [videoRef]);
+  }, [videoRef, play]);
 
   const ensureRoomTone = useCallback(() => {
     if (noiseRef.current) return noiseRef.current;
@@ -108,11 +110,17 @@ export function useVideoSync(videoRef: React.RefObject<HTMLVideoElement | null>)
           video.pause();
           return;
         }
-        const skippedTime = getPlayableSeekTime(t, deletedRanges, previewCuts, 'forward');
+        const skippedTime = clock.seek(t, 'forward');
 
         if (skippedTime !== t) {
-          video.currentTime = skippedTime;
-          publishCurrentTime(skippedTime, true);
+          const nextTime = Math.min(skippedTime, previewRangeEnd ?? skippedTime);
+          video.currentTime = nextTime;
+          publishCurrentTime(nextTime, true);
+          if (previewRangeEnd !== null && nextTime >= previewRangeEnd) {
+            clearPreviewRange();
+            video.pause();
+            return;
+          }
           rafRef.current = requestAnimationFrame(syncPreviewFrame);
           return;
         }
@@ -153,8 +161,13 @@ export function useVideoSync(videoRef: React.RefObject<HTMLVideoElement | null>)
       setRoomToneActive(false);
       cancelAnimationFrame(rafRef.current);
     };
+    const onEnded = () => {
+      clearPreviewRange();
+      publishCurrentTime(video.currentTime, true);
+    };
     const onLoadedMetadata = () => setDuration(video.duration);
 
+    video.addEventListener('ended', onEnded);
     video.addEventListener('timeupdate', onTimeUpdate);
     video.addEventListener('play', onPlay);
     video.addEventListener('pause', onPause);
@@ -162,6 +175,7 @@ export function useVideoSync(videoRef: React.RefObject<HTMLVideoElement | null>)
     if (!video.paused && !video.ended) rafRef.current = requestAnimationFrame(syncPreviewFrame);
 
     return () => {
+      video.removeEventListener('ended', onEnded);
       video.removeEventListener('timeupdate', onTimeUpdate);
       video.removeEventListener('play', onPlay);
       video.removeEventListener('pause', onPause);
@@ -170,27 +184,27 @@ export function useVideoSync(videoRef: React.RefObject<HTMLVideoElement | null>)
       setRoomToneActive(false);
       cancelAnimationFrame(rafRef.current);
     };
-  }, [videoRef, deletedRanges, editOperations, previewCuts, previewRangeEnd, clearPreviewRange, publishCurrentTime, setIsPlaying, setDuration, setRoomToneActive]);
+  }, [videoRef, clock, editOperations, previewCuts, previewRangeEnd, clearPreviewRange, publishCurrentTime, setIsPlaying, setDuration, setRoomToneActive]);
 
   useEffect(() => {
     const video = videoRef.current;
-    if (!video || !seekRequest) return;
+    if (!video || !seekRequest || duration <= 0) return;
     if (seekRequest === lastSeekRequestRef.current) return;
     lastSeekRequestRef.current = seekRequest;
 
-    const nextTime = getPlayableSeekTime(
-      seekRequest.time,
-      deletedRanges,
-      previewCuts,
-      seekRequest.direction,
-    );
+    const nextTime = clock.seek(seekRequest.time, seekRequest.direction);
+    if (seekRequest.play && previewRangeEnd !== null && nextTime >= previewRangeEnd) {
+      video.pause();
+      clearPreviewRange();
+      return;
+    }
     video.currentTime = nextTime;
     publishCurrentTime(nextTime, true);
 
     if (seekRequest.play) {
-      void video.play();
+      play(video);
     }
-  }, [videoRef, seekRequest, deletedRanges, previewCuts, publishCurrentTime]);
+  }, [videoRef, seekRequest, duration, clock, play, previewRangeEnd, clearPreviewRange, publishCurrentTime]);
 
   useEffect(() => {
     return () => {
@@ -201,5 +215,5 @@ export function useVideoSync(videoRef: React.RefObject<HTMLVideoElement | null>)
     };
   }, []);
 
-  return { seekTo, togglePlay };
+  return { seekTo, togglePlay, clock };
 }

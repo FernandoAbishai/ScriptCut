@@ -18,7 +18,7 @@ const providerLabels: Record<AIProvider, string> = {
 
 export default function SettingsPanel() {
   const { providers, defaultProvider, setProviderConfig, setDefaultProvider } = useAIStore();
-  const { backendUrl } = useEditorStore();
+  const backendUrl = useEditorStore((state) => state.backendUrl);
   const [ollamaModels, setOllamaModels] = useState<string[]>([]);
   const [nineRouterModels, setNineRouterModels] = useState<string[]>([]);
   const [loadingModels, setLoadingModels] = useState(false);

@@ -7,6 +7,7 @@ const { selectReleaseNotes, parseChangelog } = require('./release-notes');
 const { preparePublicRelease } = require('./prepare-public-release');
 
 const root = path.join(__dirname, '..');
+const productVersion = require('./release-identity').readProductVersion();
 
 function fail(message) {
   throw new Error(`Release notes smoke failed: ${message}`);
@@ -44,13 +45,13 @@ function writeCandidate(directory) {
   const candidateDir = path.join(directory, 'candidate');
   fs.mkdirSync(candidateDir, { recursive: true });
   const content = Buffer.from('release notes fixture dmg\n');
-  const filename = 'ScriptCut-0.1.0-arm64.dmg';
+  const filename = `ScriptCut-${productVersion}-arm64.dmg`;
   fs.writeFileSync(path.join(candidateDir, filename), content);
   const crypto = require('crypto');
   const sha256 = crypto.createHash('sha256').update(content).digest('hex');
   fs.writeFileSync(path.join(candidateDir, 'release-manifest.json'), `${JSON.stringify({
     schema: 'scriptcut.release.v1',
-    version: '0.1.0',
+    version: productVersion,
     signed: false,
     notarized: false,
     artifact: { filename, bytes: content.length, sha256 },
@@ -83,6 +84,8 @@ async function main() {
   assert(sections.has('Unreleased'), 'repository changelog lacks Unreleased');
   assert(sections.has('v0.1.0-alpha.3'), 'repository changelog lacks alpha.3 history');
   assert(sections.has('v0.1.0-alpha.5'), 'repository changelog lacks alpha.5 release notes');
+  const firstTag = 'v' + productVersion + '-alpha.1';
+  assert(selectReleaseNotes({ releaseTag: firstTag, publicationNotesRequired: true }).source === firstTag, 'the first alpha needs exact publication notes');
   const repositoryDryRun = selectReleaseNotes({ releaseTag: 'v0.1.0-alpha.5' });
   assert(repositoryDryRun.source === 'v0.1.0-alpha.5', 'repository dry-run did not select exact alpha.5 notes');
   assert(repositoryDryRun.markdown.trim().length > 0, 'repository alpha.5 notes are empty');
@@ -116,8 +119,8 @@ async function main() {
     const candidateDir = writeCandidate(fixtureRoot);
     const outputDir = path.join(fixtureRoot, 'public');
     const result = await preparePublicRelease({
-      tag: 'v0.1.0-alpha.4',
-      existingTags: ['v0.1.0-alpha.1', 'v0.1.0-alpha.2', 'v0.1.0-alpha.3'],
+      tag: `v${productVersion}-alpha.4`,
+      existingTags: [`v${productVersion}-alpha.1`, `v${productVersion}-alpha.2`, `v${productVersion}-alpha.3`],
       candidateDir,
       outputDir,
       commit: 'a'.repeat(40),
@@ -148,10 +151,10 @@ async function main() {
     assert(notes.includes('Privacy & Security → Open Anyway'), 'generated notes omit Open Anyway guidance');
     assert(notes.includes('shasum -a 256 -c SHA256SUMS.txt'), 'generated notes omit checksum verification command');
     assert(notes.includes('gh attestation verify'), 'generated notes omit attestation verification command');
-    const exactChangelog = writeChangelog(fixtureRoot, '# Changelog\n\n## Unreleased\n\n- Planned.\n\n## v0.1.0-alpha.4\n\n- Exact selected.\n');
+    const exactChangelog = writeChangelog(fixtureRoot, `# Changelog\n\n## Unreleased\n\n- Planned.\n\n## v${productVersion}-alpha.4\n\n- Exact selected.\n`);
     const publicationResult = await preparePublicRelease({
-      tag: 'v0.1.0-alpha.4',
-      existingTags: ['v0.1.0-alpha.1', 'v0.1.0-alpha.2', 'v0.1.0-alpha.3'],
+      tag: `v${productVersion}-alpha.4`,
+      existingTags: [`v${productVersion}-alpha.1`, `v${productVersion}-alpha.2`, `v${productVersion}-alpha.3`],
       candidateDir,
       outputDir: path.join(fixtureRoot, 'publication-with-exact-notes'),
       commit: 'a'.repeat(40),
@@ -162,8 +165,8 @@ async function main() {
     assert(publicationNotes.includes('Exact selected.'), 'generated publication notes omit the exact CHANGELOG section');
     assert(!publicationNotes.includes('Planned.'), 'generated publication notes used Unreleased despite an exact section');
     await expectFailureAsync(() => preparePublicRelease({
-      tag: 'v0.1.0-alpha.5',
-      existingTags: ['v0.1.0-alpha.1', 'v0.1.0-alpha.2', 'v0.1.0-alpha.3'],
+      tag: `v${productVersion}-alpha.5`,
+      existingTags: [`v${productVersion}-alpha.1`, `v${productVersion}-alpha.2`, `v${productVersion}-alpha.3`],
       candidateDir,
       outputDir: path.join(fixtureRoot, 'publication'),
       commit: 'a'.repeat(40),

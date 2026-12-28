@@ -10,7 +10,8 @@ export default function EditorTaskHeader({ presentation }: EditorTaskHeaderProps
       id="editor-task-context"
       role="status"
       aria-live="polite"
-      className="workspace-context"
+      className={presentation.status === 'Action needed' || presentation.title === 'Preparing your transcript'
+        ? 'workspace-context' : 'sr-only'}
     >
       <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
         <span className="workspace-workflow-label">

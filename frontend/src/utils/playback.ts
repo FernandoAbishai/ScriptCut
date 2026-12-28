@@ -11,99 +11,86 @@ export interface PlaybackTimeState {
   progress: number;
 }
 
+// Construct once for a timeline revision. Playback only needs a binary search
+// through the cuts, even when the project contains thousands of edits.
+export function createPlaybackClock(duration: number, ranges: TimeRange[], previewCuts: boolean) {
+  const sourceDuration = Math.max(0, Number.isFinite(duration) ? duration : 0);
+  let removed = 0;
+  const cuts = (previewCuts ? normalizeDeletedRanges(sourceDuration, ranges) : []).map((range) => {
+    const editedStart = range.start - removed;
+    removed += range.end - range.start;
+    return { ...range, editedStart, removed };
+  });
+  const previewDuration = Math.max(0, sourceDuration - removed);
+
+  function currentCut(time: number, edited = false) {
+    let left = 0;
+    let right = cuts.length;
+    while (left < right) {
+      const mid = Math.floor((left + right) / 2);
+      const start = edited ? cuts[mid].editedStart : cuts[mid].start;
+      if (start <= time) left = mid + 1;
+      else right = mid;
+    }
+    return cuts[left - 1];
+  }
+
+  function seek(time: number, direction: SeekDirection) {
+    const bounded = clamp(time, 0, sourceDuration);
+    const cut = currentCut(bounded);
+    if (!cut || bounded >= cut.end) return bounded;
+    return direction === 'backward' ? cut.start : cut.end;
+  }
+
+  function toSource(time: number) {
+    const bounded = clamp(time, 0, previewDuration);
+    const cut = currentCut(bounded, true);
+    // A boundary shared by two kept spans starts playback on the right.
+    return Math.min(sourceDuration, cut ? cut.end + (bounded - cut.editedStart) : bounded);
+  }
+
+  function at(time: number): PlaybackTimeState {
+    const sourceTime = clamp(time, 0, sourceDuration);
+    const cut = currentCut(sourceTime);
+    const previewTime = cut ? Math.max(cut.editedStart, sourceTime - cut.removed) : sourceTime;
+    return {
+      sourceTime, previewTime, sourceDuration, previewDuration,
+      progress: previewDuration > 0 ? clamp(previewTime / previewDuration, 0, 1) : 0,
+    };
+  }
+
+  return { at, seek, toSource, previewDuration };
+}
+
 export function getPlayableSeekTime(
   time: number,
   deletedRanges: TimeRange[],
   previewCuts: boolean,
   direction: SeekDirection,
 ) {
-  if (!previewCuts) return time;
-
-  const range = [...deletedRanges]
-    .sort((a, b) => a.start - b.start)
-    .find((deletedRange) => time >= deletedRange.start && time < deletedRange.end);
-
-  if (!range) return time;
-  return direction === 'backward' ? range.start : range.end;
+  return createPlaybackClock(Number.MAX_SAFE_INTEGER, deletedRanges, previewCuts).seek(time, direction);
 }
 
-export function getPreviewDuration(
-  sourceDuration: number,
-  deletedRanges: TimeRange[],
-  previewCuts: boolean,
-) {
-  if (!previewCuts || sourceDuration <= 0) return sourceDuration;
-  return getPlayableSegments(sourceDuration, deletedRanges).reduce(
-    (total, segment) => total + (segment.end - segment.start),
-    0,
-  );
+export function getPreviewDuration(sourceDuration: number, deletedRanges: TimeRange[], previewCuts: boolean) {
+  return createPlaybackClock(sourceDuration, deletedRanges, previewCuts).previewDuration;
 }
 
 export function getPlaybackTimeState(
-  sourceTime: number,
-  sourceDuration: number,
-  deletedRanges: TimeRange[],
-  previewCuts: boolean,
-): PlaybackTimeState {
-  const resolvedSourceDuration = Math.max(0, Number.isFinite(sourceDuration) ? sourceDuration : 0);
-  const resolvedPreviewDuration = getPreviewDuration(resolvedSourceDuration, deletedRanges, previewCuts);
-  const resolvedSourceTime = clamp(sourceTime, 0, resolvedSourceDuration);
-  const previewTime = sourceToPreviewTime(
-    resolvedSourceTime,
-    resolvedSourceDuration,
-    deletedRanges,
-    previewCuts,
-  );
-
-  return {
-    sourceTime: resolvedSourceTime,
-    previewTime,
-    sourceDuration: resolvedSourceDuration,
-    previewDuration: resolvedPreviewDuration,
-    progress: resolvedPreviewDuration > 0 ? clamp(previewTime / resolvedPreviewDuration, 0, 1) : 0,
-  };
+  sourceTime: number, sourceDuration: number, deletedRanges: TimeRange[], previewCuts: boolean,
+) {
+  return createPlaybackClock(sourceDuration, deletedRanges, previewCuts).at(sourceTime);
 }
 
 export function sourceToPreviewTime(
-  sourceTime: number,
-  sourceDuration: number,
-  deletedRanges: TimeRange[],
-  previewCuts: boolean,
+  sourceTime: number, sourceDuration: number, deletedRanges: TimeRange[], previewCuts: boolean,
 ) {
-  if (!previewCuts || sourceDuration <= 0) return sourceTime;
-
-  const clampedTime = clamp(sourceTime, 0, sourceDuration);
-  let elapsed = 0;
-  for (const segment of getPlayableSegments(sourceDuration, deletedRanges)) {
-    if (clampedTime < segment.start) return elapsed;
-    if (clampedTime <= segment.end) return elapsed + (clampedTime - segment.start);
-    elapsed += segment.end - segment.start;
-  }
-  return elapsed;
+  return getPlaybackTimeState(sourceTime, sourceDuration, deletedRanges, previewCuts).previewTime;
 }
 
 export function previewToSourceTime(
-  previewTime: number,
-  sourceDuration: number,
-  deletedRanges: TimeRange[],
-  previewCuts: boolean,
+  previewTime: number, sourceDuration: number, deletedRanges: TimeRange[], previewCuts: boolean,
 ) {
-  if (!previewCuts || sourceDuration <= 0) return clamp(previewTime, 0, sourceDuration);
-
-  const segments = getPlayableSegments(sourceDuration, deletedRanges);
-  const previewDuration = segments.reduce((total, segment) => total + (segment.end - segment.start), 0);
-  const clampedTime = clamp(previewTime, 0, previewDuration);
-  let elapsed = 0;
-
-  for (const segment of segments) {
-    const segmentDuration = segment.end - segment.start;
-    if (clampedTime <= elapsed + segmentDuration) {
-      return segment.start + (clampedTime - elapsed);
-    }
-    elapsed += segmentDuration;
-  }
-
-  return segments[segments.length - 1]?.end ?? sourceDuration;
+  return createPlaybackClock(sourceDuration, deletedRanges, previewCuts).toSource(previewTime);
 }
 
 export function getPlayableSegments(sourceDuration: number, deletedRanges: TimeRange[]) {

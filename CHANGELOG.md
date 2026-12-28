@@ -2,6 +2,37 @@
 
 ## Unreleased
 
+## v1.0.0-alpha.1
+
+### Added
+
+- Correct a transcript word in place, or replace every exact match. Captions follow the correction and the recorded audio stays intact.
+- Mark chapters with **M**, play a section, turn it into a clip, save a chapter list, or embed chapter markers in the full video. Their times follow your cuts.
+- Save or copy the edited transcript, SRT subtitles and WebVTT subtitles directly from the editor.
+- Find clip suggestions on this device using pauses and sentence breaks. Choose a target of 15, 30 or 60 seconds without configuring an AI provider.
+- Save reusable clip presets and copy settings to other drafts while keeping each crop, title and time range.
+
+### Changed
+
+- Resume the last session from the start screen and switch between projects without relaunching ScriptCut.
+- Search with or without accents. Use the fixed selection toolbar to preview, cut or draft a clip.
+- Check the edited duration before export. Video exports keep existing files and add a number to matching names, including paired subtitles.
+- The waveform now streams through the local media engine. The editor keeps a compact amplitude overview instead of decoding the whole recording into browser memory.
+- Prepare one draft at a time with live framing and an explicit caption fallback when burn-in is unavailable.
+
+### Fixed
+
+- Cutting a filtered speaker selection preserves intervening speech. Undo restores the selected turns together.
+- Undo during an autosave keeps the most recent edit on disk. Canceling recovery leaves the existing project alone.
+- Overlapping cuts skip as a single range. Clip exports re-encode to preserve boundaries between keyframes.
+- Switch panels during batch export without losing progress. The batch transcript omits cuts and words hidden from captions.
+
+### Before installing
+
+- This is an Apple Silicon Mac prerelease, ad-hoc signed and unnotarized. macOS may require **Open Anyway**.
+- The bundled sample opens without a transcription model. The first transcription of your own recording downloads the local model.
+- Keep a copy of existing projects before editing them. Earlier versions may drop chapters when saving.
+
 ## v0.1.0-alpha.7
 
 ### Added

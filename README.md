@@ -37,25 +37,27 @@ Before the first transcription, ScriptCut downloads and verifies the baseline tr
 
 ## What ScriptCut does
 
-ScriptCut is different from a cloud-first editor because local processing is the baseline path, AI helpers are optional, and project files stay creator-owned. Choose a recording, edit the words, review the result, and export a finished video or clip.
+Choose **Try sample project** to make a first cut before downloading a transcription model. Select “Well,”, press Delete and play the edit. Save the full video, make a short clip from the next sentence, or take the timed subtitles into another editor.
+
+The guide and screenshot below follow the 1.0 workspace. Check the [release notes](https://github.com/FernandoAbishai/ScriptCut/releases) for features in a particular build.
 
 See [the Product Vision](docs/PRODUCT_VISION.md) for the canonical product direction.
 
-![ScriptCut export workspace with edited preview, transcript, timeline, export preflight, output presets, and caption delivery](docs/assets/scriptcut-alpha4-export.png)
+![ScriptCut with the sample project, a transcript cut, a selected sentence, three chapters and full video export options](docs/assets/scriptcut-1-workspace.png)
 
 ## The two primary workflows
 
 ### Edit a Video
 
-**Edit spoken video by editing the transcript.** Open a local video or audio file, edit the transcript, preview the result, and export. You can delete, restore, mute, or hide selected words from captions. AI edit plans and filler-word suggestions are reviewable helpers; they do not replace your decisions.
+**Edit spoken video by editing the transcript.** Double-click a word to correct its spelling. Cut, restore, mute or hide selected words from captions. Press **M** at the start of a section. After trimming, its chapter and subtitle times follow the edit. Export text as TXT, SRT or WebVTT, or include chapters in the full video.
 
 See [docs/USER_GUIDE.md](docs/USER_GUIDE.md) for the detailed creator walkthrough.
 
 ### Create Clips
 
-**Find, review and export social-ready moments.** The current lifecycle is **Find → Review → Prepare → Export**. Find moments with AI when a provider is configured, or select transcript words yourself and choose **Draft clip**; manual clips can move directly into **Prepare**.
+**Find, review and export social-ready moments.** The current lifecycle is **Find → Review → Prepare → Export**. Choose **Find clips locally** for suggestions based on sentence breaks and pauses. You can also use a configured AI provider. Start from a chapter or choose **Draft clip** on selected words to go straight to **Prepare**.
 
-In **Prepare**, trim the range, preview the clip, adjust framing/reframe, and choose captions. **Advanced export settings** such as resolution, format, enhance audio, and background removal are secondary controls. **Publishing copy is optional** and is not required to export. A successful export shows a creator-facing **Clip ready** result; when burn-in captions are unavailable, captions can be delivered as a matching `.srt` sidecar.
+In **Prepare**, trim the range, preview the crop and choose captions. Save a preset on this device or copy its settings to other drafts. **Advanced export settings** such as resolution, format, enhance audio, and background removal are secondary controls. **Publishing copy is optional** and is not required to export. A successful export shows a creator-facing **Clip ready** result; when burn-in captions are unavailable, captions can be delivered as a matching `.srt` sidecar.
 
 ## What works today
 
@@ -184,8 +186,13 @@ Long-running jobs use `queued`, `running`, `canceling`, `succeeded`, `failed`, a
 | Key | Action |
 |-----|--------|
 | Space | Play / Pause |
-| J / K / L | Reverse / Pause / Forward |
-| ← / → | Seek ±5 seconds |
+| J / K / L | Back 2 seconds / Pause and reset speed / Play faster |
+| ← / → | Seek ±5 seconds, or move by word in the transcript |
+| Shift + ← / → | Extend a transcript selection |
+| Enter | Correct one selected word |
+| Ctrl+F / Cmd+F | Search the transcript |
+| M | Add a chapter at the playhead |
+| [ / ] | Jump to the start / end |
 | Delete | Delete selected words |
 | Ctrl+Z / Cmd+Z | Undo |
 | Ctrl+Shift+Z / Cmd+Shift+Z | Redo |

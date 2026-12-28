@@ -1,41 +1,30 @@
-# Your First ScriptCut Export with v0.1.0-alpha.5
+# Your first export with ScriptCut 1.0
 
-This guide is release-specific by design: it matches the packaged
-`v0.1.0-alpha.5` desktop alpha. It does not require GitHub or developer tools.
+This guide is release-specific by design. It describes the `v1.0.0-alpha.1` desktop workspace. For other builds, check the notes in the [official GitHub Releases feed](https://github.com/FernandoAbishai/ScriptCut/releases).
 
-For the durable supported environment, one golden beta journey, qualification
-fields, and feedback path, see the [External Beta contract](./EXTERNAL_BETA.md)
-and [Beta Qualification record](./BETA_QUALIFICATION.md).
+See the [External Beta contract](./EXTERNAL_BETA.md) and [Beta Qualification record](./BETA_QUALIFICATION.md) for testing and feedback.
 
-## Before You Start
+## Before you start
 
-- Use a macOS Apple Silicon Mac (M1 or newer).
-- [Download ScriptCut-v0.1.0-alpha.5-arm64.dmg](https://github.com/FernandoAbishai/ScriptCut/releases/download/v0.1.0-alpha.5/ScriptCut-v0.1.0-alpha.5-arm64.dmg), open the DMG, and move ScriptCut to Applications.
-- For release notes and verification, see the [v0.1.0-alpha.5 release page](https://github.com/FernandoAbishai/ScriptCut/releases/tag/v0.1.0-alpha.5).
-- If macOS blocks the first launch, use **System Settings → Privacy & Security → Open Anyway** for the official download.
+Use a Mac with Apple Silicon. Look for the `v1.0.0-alpha.1` entry in the official feed and choose `ScriptCut-v1.0.0-alpha.1-arm64.dmg` when available. [Verify your download](./VERIFY_RELEASE.md), open the DMG and move ScriptCut to Applications. This alpha uses an ad-hoc signature. It has no Apple Developer ID signature or notarization. If macOS blocks the first launch, use **System Settings → Privacy & Security → Open Anyway** only for the official download you verified.
 
-The supported self-contained public-alpha path includes the application runtime, Python runtime, core dependencies, FFmpeg, and FFprobe. No separate Python or FFmpeg setup is required for this supported packaged release. The alpha.5 DMG is ad-hoc signed, not signed with Apple Developer ID, and not notarized, so macOS may require the Open Anyway approval above. Older alpha releases may predate this self-contained path; check their release notes before using an older build. Before the first transcription, ScriptCut downloads and verifies the baseline transcription model; later baseline transcriptions can reuse that verified local model. An AI provider is not required for core transcript editing or export.
+The supported self-contained app includes Python, core dependencies, FFmpeg and FFprobe. Older alpha releases may predate this packaging. Check their release notes. An AI provider is not required for core editing, local clip discovery or export.
 
 ## Edit a Video
 
-1. Click **Edit a Video**.
-2. Choose a local video or audio file.
-3. Wait for transcription and any required model preparation to finish.
-4. Select unwanted words and press Delete.
-5. Press Space to preview the edited playback.
-6. Open **Export**.
-7. Check the export preflight, then click **Export**.
-8. When it completes, use **Reveal in Finder** to find the finished file.
+1. Choose **Try sample project** for a short recording with its transcript ready. To use your own file, choose **Edit a Video** instead. The first transcription downloads and verifies the local model.
+2. Select the first word you want to cut and press Delete. Press Space to listen. **Review cuts** lets you play or restore a removed section.
+3. Double-click a word to fix its spelling. Press **M** at a section boundary to name a chapter.
+4. Save a project with **⌘S**. Keep the original media alongside your work.
+5. Open **Export**, review the edited duration, frame and captions, then choose **Export Video**. Pick a file in the Save dialog if prompted.
+6. Choose **Reveal in Finder** and play the result. If the filename was already taken, look for the numbered copy. You can also use **Export text** to save subtitles or a chapter list.
 
 ## Create Clips
 
-1. Click **Create Clips**.
-2. Choose a local video file and wait for transcription and any required model preparation to finish.
-3. In **Find**, click **Find moments with AI**, or select transcript words yourself and choose **Draft clip**. Manual clips can move directly into **Prepare**; an AI provider is optional for manual drafting.
-4. In **Review**, use **Preview**, then **Approve** the AI suggestions worth preparing. Select **Prepare approved clips** when the review is complete.
-5. In **Prepare**, adjust the clip range, use **Preview**, choose the frame/reframe, and choose captions. **Publishing copy — optional** is not required to export.
-6. Use **Advanced export settings** only when needed for resolution, format, enhance audio, or background removal.
-7. Click **Export**. A successful result is shown as **Clip ready**; in the desktop app, use **Reveal in Finder** to locate it.
+1. Open **Create Clips**. Under **Find**, choose the length and click **Find clips locally**. Alternatively, select transcript words and choose **Draft clip** to go directly to **Prepare**.
+2. For suggested clips, preview each one. Approve or skip it, then select **Prepare approved clips**.
+3. In **Prepare**, check the range, frame, crop and captions. Choose **Preview**, then **Ready for export**. You can save these settings as a preset. Publishing copy is optional.
+4. Choose the export folder, then **Export all ready clips**. Open a result in Finder to check the picture, audio and captions.
 
 ## Captions
 

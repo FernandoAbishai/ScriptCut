@@ -180,6 +180,7 @@ class CaptionTimelineSmokeTests(unittest.TestCase):
 
         def fake_save_captions(content: str, output_path: str):
             captured["content"] = content
+            Path(output_path).write_text(content, encoding="utf-8")
             return output_path
 
         with TemporaryDirectory() as tmp:
@@ -211,6 +212,7 @@ class CaptionTimelineSmokeTests(unittest.TestCase):
 
         def fake_save_captions(content: str, output_path: str):
             captured["content"] = content
+            Path(output_path).write_text(content, encoding="utf-8")
             return output_path
 
         with TemporaryDirectory() as tmp:
@@ -249,6 +251,7 @@ class CaptionTimelineSmokeTests(unittest.TestCase):
 
         def fake_save_captions(content: str, output_path: str):
             captured["content"] = content
+            Path(output_path).write_text(content, encoding="utf-8")
             return output_path
 
         with TemporaryDirectory() as tmp:
@@ -324,6 +327,7 @@ class CaptionTimelineSmokeTests(unittest.TestCase):
 
         def fake_save_captions(content: str, output_path: str):
             captured["content"] = content
+            Path(output_path).write_text(content, encoding="utf-8")
             return output_path
 
         with TemporaryDirectory() as tmp:
@@ -394,6 +398,7 @@ class CaptionTimelineSmokeTests(unittest.TestCase):
 
         def fake_save_captions(content: str, output_path: str):
             captured["content"] = content
+            Path(output_path).write_text(content, encoding="utf-8")
             return output_path
 
         with TemporaryDirectory() as tmp:
@@ -424,6 +429,7 @@ class CaptionTimelineSmokeTests(unittest.TestCase):
 
         def fake_save_captions(content: str, output_path: str):
             captured["content"] = content
+            Path(output_path).write_text(content, encoding="utf-8")
             return output_path
 
         with TemporaryDirectory() as tmp:

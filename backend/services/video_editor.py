@@ -192,6 +192,7 @@ def export_reencode(
     cmd = [
         ffmpeg, "-y",
         "-i", input_path,
+        "-map_chapters", "-1",
         "-filter_complex", filter_complex,
         "-map", video_map,
         *codec_args,
@@ -202,6 +203,7 @@ def export_reencode(
         cmd = [
             ffmpeg, "-y",
             "-i", input_path,
+            "-map_chapters", "-1",
             "-filter_complex", filter_complex,
             "-map", video_map,
             "-map", "[outa]",
@@ -286,6 +288,7 @@ def export_reencode_with_subs(
     cmd = [
         ffmpeg, "-y",
         "-i", input_path,
+        "-map_chapters", "-1",
         "-filter_complex", filter_complex,
         "-map", video_map,
         *codec_args,
@@ -296,6 +299,7 @@ def export_reencode_with_subs(
         cmd = [
             ffmpeg, "-y",
             "-i", input_path,
+            "-map_chapters", "-1",
             "-filter_complex", filter_complex,
             "-map", video_map,
             "-map", "[outa]",
@@ -402,27 +406,29 @@ def _check_canceled(progress_callback=None) -> None:
 
 
 def _run_ffmpeg(cmd: list[str], progress_callback=None) -> subprocess.CompletedProcess[str]:
-    process = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
-
-    while process.poll() is None:
+    # FFmpeg can fill a pipe with progress diagnostics during long renders.
+    # Drain both streams while polling, including when cancellation races exit.
+    quiet_cmd = [cmd[0], "-nostdin", "-hide_banner", "-loglevel", "error", "-nostats", *cmd[1:]]
+    with subprocess.Popen(quiet_cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                          text=True, errors="replace") as process:
         try:
-            _check_canceled(progress_callback)
-        except Exception:
-            process.terminate()
+            while True:
+                _check_canceled(progress_callback)
+                try:
+                    stdout, stderr = process.communicate(timeout=0.25)
+                    break
+                except subprocess.TimeoutExpired:
+                    continue
+        except BaseException:
+            if process.poll() is None:
+                process.terminate()
             try:
-                process.wait(timeout=3)
+                process.communicate(timeout=3)
             except subprocess.TimeoutExpired:
                 process.kill()
-                process.wait()
+                process.communicate()
             raise
-
-        try:
-            process.wait(timeout=0.25)
-        except subprocess.TimeoutExpired:
-            continue
-
-    stdout, stderr = process.communicate()
-    return subprocess.CompletedProcess(cmd, process.returncode, stdout, stderr)
+        return subprocess.CompletedProcess(cmd, process.returncode, stdout, stderr)
 
 
 def get_video_info(input_path: str) -> dict:

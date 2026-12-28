@@ -51,6 +51,15 @@ assert.equal(previewToSourceTime(7, 20, deletedRanges, true), 10);
 assert.equal(getPlayableSeekTime(6, deletedRanges, true, 'forward'), 8);
 assert.equal(getPlayableSeekTime(6, deletedRanges, true, 'backward'), 5);
 
+const overlap = [{ start: 7, end: 10 }, { start: 5, end: 8 }, { start: 10, end: 12 }];
+assert.equal(getPlayableSeekTime(6, overlap, true, 'forward'), 12);
+assert.equal(getPlayableSeekTime(11, overlap, true, 'backward'), 5);
+assert.equal(previewToSourceTime(5, 20, overlap, true), 12);
+assert.equal(previewToSourceTime(0, 20, [{start: 0, end: 1}], true), 1);
+assert.equal(getPlaybackTimeState(10, 20, overlap, true).previewTime, 5);
+assert.equal(getPlaybackTimeState(2, 10, [{start: 0, end: 10}], true).progress, 0);
+assert.equal(getPlaybackTimeState(100, 10, [], true).progress, 1);
+
 const state = getPlaybackTimeState(17, 20, deletedRanges, true);
 assert.equal(state.sourceTime, 17);
 assert.equal(state.previewTime, 12);

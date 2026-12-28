@@ -15,7 +15,7 @@ const aiStoreSource = readSource('../src/store/aiStore.ts');
 const aiJobControllerSource = readSource('../src/features/ai/useAIJobController.ts');
 
 assert.match(appSource, /const currentWorkflowIntent: WorkflowIntent = editorWorkflow === 'short' \? 'short' : 'full-video'/);
-assert.match(appSource, /onClick=\{\(\) => void handleOpenFile\(currentWorkflowIntent\)\}/);
+assert.match(appSource, /onClick=\{\(\) => protectChanges \? setLeaveAction\('open'\) : void handleOpenFile\(currentWorkflowIntent\)\}/);
 assert.match(appSource, /label=\{editorWorkflow === 'short' \? 'Export Full Video' : 'Export'\}/);
 assert.match(appSource, /dataAction="full-video-export"/);
 assert.match(appSource, /const resetMediaAIWorkspaceForNewMedia = useCallback/);
@@ -30,7 +30,7 @@ assert.match(panelSource, /label="Create Clips"/);
 assert.match(panelSource, /More AI tools/);
 assert.match(panelSource, /mode === 'clips' \? \(/);
 assert.match(panelSource, /const secondaryToolsVisible/);
-assert.match(panelSource, /getInitialClipWorkspaceStage\(clipDrafts, clipSuggestions\)/);
+assert.match(panelSource, /getInitialClipWorkspaceStage\(clipDrafts, clipSuggestions, clipReviewDecisions\)/);
 
 assert.match(aiStoreSource, /resetMediaAIWorkspace: \(\) =>/);
 assert.match(aiStoreSource, /resetMediaAIWorkspaceState\(state\)/);

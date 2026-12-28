@@ -28,14 +28,15 @@ const clipDraftsSource = readSource('../src/utils/clipDrafts.ts');
 const projectTypeSource = readSource('../src/types/project.ts');
 const projectSchemaSource = readSource('../../shared/project-schema.json');
 
-assert.match(panelSource, /export default function AIPanel\(\{ mode = 'general', onClose, draftToPrepare, onDraftClip \}/);
+assert.match(panelSource, /export default function AIPanel\(\{ mode = 'general', onClose, draftToPrepare, onDraftClip, clipExportController \}/);
 assert.match(panelSource, /import ClipDraftCard from '\.\.\/features\/clips\/ClipDraftCard'/);
 assert.match(panelSource, /import ClipReviewWorkspace from '\.\.\/features\/clips\/ClipReviewWorkspace'/);
 assert.match(panelSource, /import ClipFindStage from '\.\.\/features\/clips\/ClipFindStage'/);
 assert.match(panelSource, /import ClipPrepareExportControls from '\.\.\/features\/clips\/ClipPrepareExportControls'/);
 assert.match(panelSource, /import ClipWorkspaceHeader from '\.\.\/features\/clips\/ClipWorkspaceHeader'/);
 assert.match(panelSource, /import \{ useClipReviewActions \} from '\.\.\/features\/clips\/useClipReviewActions'/);
-assert.match(panelSource, /import \{ useClipExportController \} from '\.\.\/features\/clips\/useClipExportController'/);
+assert.match(appSource, /import \{ useClipExportController \} from '\.\/features\/clips\/useClipExportController'/);
+assert.match(appSource, /clipExportController=\{clipExportController\}/);
 assert.match(panelSource, /<ClipDraftCard/);
 assert.match(panelSource, /<ClipFindStage/);
 assert.match(panelSource, /<ClipPrepareExportControls/);
@@ -62,7 +63,7 @@ assert.match(clipExportFilesSource, /export async function writeClipBatchManifes
 assert.doesNotMatch(clipExportFilesSource, /useAIStore|useEditorStore|fetch\(|localStorage|window\.electronAPI/, 'clip export file service must receive side effects as dependencies');
 assert.doesNotMatch(reviewActionsSource, /useAIStore|useEditorStore|fetch\(|localStorage/, 'clip review actions must receive workspace mutations as dependencies');
 assert.match(reviewActionsSource, /isSameClipRange\(draft, clip\)/);
-assert.match(panelSource, /getInitialClipWorkspaceStage\(clipDrafts, clipSuggestions\)/);
+assert.match(panelSource, /getInitialClipWorkspaceStage\(clipDrafts, clipSuggestions, clipReviewDecisions\)/);
 assert.match(panelSource, /setActiveTab\('clips'\);\s+setShowSecondaryTools\(false\);\s+setClipStage\('prepare'\);\s+setActiveClipDraftId\(draftToPrepare\)/);
 assert.match(panelSource, /ref=\{draftToPrepare === draft.id \? preparedDraftRef : undefined\}/);
 assert.match(findStageSource, /Find moments with AI/);
@@ -150,7 +151,7 @@ assert.match(panelSource, /\/jobs\/ai\/clip-metadata/);
 assert.doesNotMatch(panelSource, /Shorts Queue/);
 assert.doesNotMatch(panelSource, /AI Suggestions/);
 assert.doesNotMatch(panelSource, /handleExportSuggestedClip/);
-assert.match(appSource, /label=\{editorWorkflow === 'short' \? 'Create Clips' : 'AI Tools'\}/);
+assert.match(appSource, /label=\{clipExportRunning \? 'Exporting clips…' : editorWorkflow === 'short' \? 'Create Clips' : 'AI Tools'\}/);
 assert.match(appSource, /<AIPanel\s+key=\{workspaceRevision\}\s+mode=\{editorWorkflow === 'short' \? 'clips' : 'general'\}/);
 
 const compiled = ts.transpileModule(workspaceSource, {
@@ -192,6 +193,10 @@ const exportedDraft = { ...matchingDraft, id: 'clip_3', status: 'exported' };
 const manualDraft = { ...matchingDraft, id: 'clip_4', status: 'draft', source: 'speaker-turn' };
 const unmatchedSuggestion = { ...suggestion, startWordIndex: 5, endWordIndex: 9 };
 
+const skipped = { [getClipReviewKey(unmatchedSuggestion)]: 'skipped' };
+assert.equal(getInitialClipWorkspaceStage([approvedDraft], [unmatchedSuggestion], skipped), 'prepare');
+assert.equal(getInitialClipWorkspaceStage([packagedDraft], [unmatchedSuggestion], skipped), 'export');
+assert.equal(getInitialClipWorkspaceStage([], [unmatchedSuggestion], skipped), 'review');
 assert.equal(getInitialClipWorkspaceStage([], []), 'find');
 const rankedDiscovery = readClipDiscoveryResult({
   clips: [

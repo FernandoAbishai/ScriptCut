@@ -1,5 +1,5 @@
-import type { ClipDraft, Word } from '../../types/project';
-import { getClipTranscript } from '../../utils/clipDrafts';
+import type { ClipDraft, DeletedRange, Word } from '../../types/project';
+import { buildClipExportCaptionWords, getClipExportSegments } from '../../utils/clipDrafts';
 import { formatHookFrameBrief, getSelectedHookFrame } from '../../utils/hookFrames';
 import { buildSocialPublishingPack } from '../../utils/socialPublishing';
 import { formatClipTime } from './presentation';
@@ -82,6 +82,8 @@ export function buildClipBatchManifest({
   videoPath,
   results,
   words,
+  deletedRanges = [],
+  hiddenIndices = new Set<number>(),
   plannedDraftIds,
   remainingDraftIds,
   stopped,
@@ -89,6 +91,8 @@ export function buildClipBatchManifest({
   videoPath: string | null;
   results: ClipBatchExportResult[];
   words: Word[];
+  deletedRanges?: DeletedRange[];
+  hiddenIndices?: Set<number>;
   plannedDraftIds: string[];
   remainingDraftIds: string[];
   stopped: boolean;
@@ -117,7 +121,8 @@ export function buildClipBatchManifest({
       error,
       startTime: draft.startTime,
       endTime: draft.endTime,
-      duration: draft.endTime - draft.startTime,
+      duration: Math.round(getClipExportSegments(draft, deletedRanges)
+        .reduce((seconds, span) => seconds + span.end - span.start, 0) * 1000) / 1000,
       platform: draft.platform || 'shorts',
       package: {
         hook: draft.hook || '',
@@ -148,7 +153,8 @@ export function buildClipBatchManifest({
         enhanceAudio: !!draft.enhanceAudio,
       },
       warnings: warnings || [],
-      transcript: getClipTranscript(words, draft),
+      transcript: buildClipExportCaptionWords(words, draft, getClipExportSegments(draft, deletedRanges), hiddenIndices)
+        .map((word) => word.word.trim()).join(' ').trim(),
     })),
   };
 }

@@ -1,18 +1,17 @@
 import { useRef, useCallback, useState, useEffect } from 'react';
 import { useEditorStore } from '../store/editorStore';
 import { useVideoSync } from '../hooks/useVideoSync';
-import { getPlaybackTimeState, previewToSourceTime } from '../utils/playback';
 import { getCapturedSourceAspectRatio, getClipFramePreviewStyle } from '../utils/clipPresentation';
-import ClipPresentationOverlay, { type BurnInCapability } from './ClipPresentationOverlay';
+import ClipPresentationOverlay, { ClipPreviewStatus, type BurnInCapability } from './ClipPresentationOverlay';
 import { Play, Pause, Scissors, SkipBack, SkipForward } from 'lucide-react';
 
+const CENTER = { x: 50, y: 50 };
 const SAFE_SOURCE_ASPECT_RATIO = 16 / 9;
 
 export default function VideoPlayer() {
   const videoRef = useRef<HTMLVideoElement>(null);
   const videoUrl = useEditorStore((s) => s.videoUrl);
   const isPlaying = useEditorStore((s) => s.isPlaying);
-  const duration = useEditorStore((s) => s.duration);
   const words = useEditorStore((s) => s.words);
   const deletedRanges = useEditorStore((s) => s.deletedRanges);
   const editOperations = useEditorStore((s) => s.editOperations);
@@ -20,36 +19,23 @@ export default function VideoPlayer() {
   const previewSourceRange = useEditorStore((s) => s.previewSourceRange);
   const previewCuts = editedPreviewEnabled && !previewSourceRange;
   const previewAspectRatio = useEditorStore((s) => s.previewAspectRatio);
-  const previewReframe = useEditorStore((s) => s.exportOptions.reframe || { x: 50, y: 50 });
+  const previewReframe = useEditorStore((s) => s.exportOptions.reframe || CENTER);
   const clipPresentationPreview = useEditorStore((s) => s.clipPresentationPreview);
   const clipPresentationCaptions = useEditorStore((s) => s.clipPresentationPreview?.captions);
   const clipPresentationKey = useEditorStore((s) => s.clipPresentationPreview?.key);
   const currentTime = useEditorStore((s) => s.currentTime);
   const backendUrl = useEditorStore((s) => s.backendUrl);
   const setPreviewCuts = useEditorStore((s) => s.setPreviewCuts);
-  const { seekTo, togglePlay } = useVideoSync(videoRef);
+  const { seekTo, togglePlay, clock } = useVideoSync(videoRef);
 
   const frameRef = useRef<HTMLDivElement>(null);
-  const [displayTime, setDisplayTime] = useState(0);
   const [sourceAspectRatio, setSourceAspectRatio] = useState(SAFE_SOURCE_ASPECT_RATIO);
   const [burnInCapability, setBurnInCapability] = useState<BurnInCapability>('unknown');
   const hasPlaybackEdits =
     deletedRanges.length > 0 ||
     editOperations.some((operation) => operation.kind === 'mute' || operation.kind === 'room-tone');
-  const playbackState = getPlaybackTimeState(displayTime, duration, deletedRanges, previewCuts);
+  const playbackState = clock.at(currentTime);
   const progressPercent = playbackState.progress * 100;
-
-  useEffect(() => {
-    const video = videoRef.current;
-    if (!video) return;
-    let raf = 0;
-    const tick = () => {
-      setDisplayTime(video.currentTime);
-      raf = requestAnimationFrame(tick);
-    };
-    raf = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(raf);
-  }, [videoUrl, duration, deletedRanges, previewCuts]);
 
   useEffect(() => {
     setSourceAspectRatio(SAFE_SOURCE_ASPECT_RATIO);
@@ -95,10 +81,10 @@ export default function VideoPlayer() {
       const video = videoRef.current;
       if (!video) return;
       const targetPreviewTime = playbackState.previewTime + delta;
-      const sourceTime = previewToSourceTime(targetPreviewTime, duration, deletedRanges, previewCuts);
+      const sourceTime = clock.toSource(targetPreviewTime);
       seekTo(sourceTime, delta < 0 ? 'backward' : 'forward');
     },
-    [seekTo, duration, deletedRanges, playbackState.previewTime, previewCuts],
+    [seekTo, clock, playbackState.previewTime],
   );
 
   if (!videoUrl) {
@@ -144,7 +130,6 @@ export default function VideoPlayer() {
               editOperations={editOperations}
               currentTime={currentTime}
               frameRef={frameRef}
-              burnInCapability={burnInCapability}
             />
           )}
           {clipPresentationPreview && clipPresentationPreview.aspectRatio !== 'source' && (
@@ -153,9 +138,6 @@ export default function VideoPlayer() {
               <div className="absolute inset-x-0 bottom-[12%] border-t border-white/20" />
               <div className="absolute inset-y-0 left-[10%] border-l border-white/15" />
               <div className="absolute inset-y-0 right-[10%] border-l border-white/15" />
-              <span className="absolute left-2 top-2 rounded bg-black/55 px-1.5 py-0.5 text-[10px] text-white">
-                {clipPresentationPreview.aspectRatio === 'vertical' ? '9:16 composition guide' : '1:1 composition guide'}
-              </span>
             </div>
           )}
         </div>
@@ -186,6 +168,9 @@ export default function VideoPlayer() {
         )}
       </div>
 
+      {clipPresentationPreview && (
+        <ClipPreviewStatus preview={clipPresentationPreview} burnInCapability={burnInCapability} />
+      )}
       <div className="shrink-0 pt-1.5">
         <input
           className="workspace-seek"
@@ -202,7 +187,7 @@ export default function VideoPlayer() {
           aria-valuetext={formatTime(playbackState.previewTime) + ' of ' + formatTime(playbackState.previewDuration)}
           onChange={(event) => {
             const time = event.currentTarget.valueAsNumber;
-            const sourceTime = previewToSourceTime(time, duration, deletedRanges, previewCuts);
+            const sourceTime = clock.toSource(time);
             seekTo(sourceTime, time < playbackState.previewTime ? 'backward' : 'forward');
           }}
         />

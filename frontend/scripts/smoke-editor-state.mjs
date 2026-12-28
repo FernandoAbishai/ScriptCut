@@ -113,7 +113,7 @@ assert.equal(historyStore.temporal.getState().pastStates.length, 1, 'transient p
 const appSource = readFileSync(resolve(__dirname, '../src/App.tsx'), 'utf8');
 const editorStoreSource = readFileSync(resolve(__dirname, '../src/store/editorStore.ts'), 'utf8');
 const keyboardSource = readFileSync(resolve(__dirname, '../src/hooks/useKeyboardShortcuts.ts'), 'utf8');
-assert.match(appSource, /onClick=\{\(\) => void handleOpenFile\(currentWorkflowIntent\)\}/);
+assert.match(appSource, /onClick=\{\(\) => protectChanges \? setLeaveAction\('open'\) : void handleOpenFile\(currentWorkflowIntent\)\}/);
 assert.doesNotMatch(appSource, /onClick=\{handleOpenFile\}/);
 assert.match(editorStoreSource, /partialize:\s*partializeEditorHistory/);
 assert.match(editorStoreSource, /equality:\s*editorHistoryEqual/);
@@ -125,14 +125,8 @@ assert.ok(
   'output-affecting timeline edits and restores must invalidate prepared clip state',
 );
 assert.match(keyboardSource, /getClipTimelineExportFingerprint/);
-assert.ok(
-  (keyboardSource.match(/isClipTimelineMutationBlocked\(\)/g) || []).length >= 2,
-  'undo and redo must be blocked while clip export is active',
-);
-assert.ok(
-  (keyboardSource.match(/invalidateClipPreparationForTimelineChange\(\)/g) || []).length >= 2,
-  'undo and redo must invalidate prepared clips when output-affecting timeline state changes',
-);
+assert.match(keyboardSource, /function moveEditorHistory[\s\S]*if \(isClipTimelineMutationBlocked\(\)\) return;/);
+assert.match(keyboardSource, /textChanged \|\| getClipTimelineExportFingerprint[\s\S]*invalidateClipPreparationForTimelineChange\(\)/);
 assert.ok(
   (editorStoreSource.match(/temporal\.getState\(\)\.clear\(\)/g) || []).length >= 4,
   'new media, transcription, project load, and reset must clear cross-project undo history',

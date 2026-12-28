@@ -102,7 +102,7 @@ assert.match(recentProjectBody, /removeRecentProject\(project\.path\)/);
 assert.match(recentProjectBody, /refreshRecentProjects\(\)/);
 assert.match(recentProjectBody, /getCreatorErrorPresentation\('recent-project', err\)/);
 assert.doesNotMatch(recentProjectBody, /setRecoveryError/);
-assert.match(app, /const handleLoadProject = async \(\) => \{\s*if \(!IS_ELECTRON\) return;\s*setCreatorNotice\(null\)/);
+assert.match(app, /const handleLoadProject = async \(\) => \{\s*if \(!IS_ELECTRON \|\| openingMedia \|\| isOpeningSample\) return;\s*setOpeningMedia\(true\);\s*setCreatorNotice\(null\)/);
 assert.match(app, /const handleSaveProject = async \(\) => \{\s*setCreatorNotice\(null\)/);
 
 function loadTsModule(relativePath) {

@@ -132,6 +132,11 @@ const trimmed = normalizeClipDraftRange(draft, { startTime: 0.65, endTime: 1.2 }
 assert.equal(trimmed.startWordIndex, 1);
 assert.equal(trimmed.endWordIndex, 3);
 assert.equal(getClipTranscript(words, trimmed), 'is the hook');
+const exact = normalizeClipDraftRange(draft, { startTime: 0.4, endTime: 1 }, words);
+assert.equal(getClipTranscript(words, exact), 'is the', 'adjacent words fall outside an exact trim');
+const clamped = normalizeClipDraftRange(draft, { startTime: 2, endTime: 1000 }, words, 1.6);
+assert.equal(clamped.endTime, 1.6);
+assert.equal(clamped.startTime, 1.35);
 
 assert.deepEqual(getWordIndicesForClip(words, { startWordIndex: -4, endWordIndex: 99 }), [0, 1, 2, 3]);
 assert.equal(validateClipDraftForExport({ ...draft, title: '' }, words, '/tmp/video.mp4').ready, false);

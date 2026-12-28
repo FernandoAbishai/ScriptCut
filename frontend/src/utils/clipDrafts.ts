@@ -107,7 +107,7 @@ export function findWordIndexAtOrAfter(words: Word[], time: number) {
   if (words.length === 0) return -1;
   const target = Math.max(0, time);
   for (let index = 0; index < words.length; index++) {
-    if (words[index].end >= target) return index;
+    if (words[index].end > target) return index;
   }
   return words.length - 1;
 }
@@ -116,7 +116,7 @@ export function findWordIndexAtOrBefore(words: Word[], time: number) {
   if (words.length === 0) return -1;
   const target = Math.max(0, time);
   for (let index = words.length - 1; index >= 0; index--) {
-    if (words[index].start <= target) return index;
+    if (words[index].start < target) return index;
   }
   return 0;
 }
@@ -140,6 +140,7 @@ export function normalizeClipDraftRange(
   draft: ClipDraft,
   patch: Partial<ClipDraft>,
   words: Word[],
+  mediaDuration?: number,
 ): Partial<ClipDraft> {
   if (words.length === 0) return patch;
 
@@ -149,8 +150,9 @@ export function normalizeClipDraftRange(
   const nextEndTime = Number.isFinite(patch.endTime)
     ? Number(patch.endTime)
     : draft.endTime;
-  const startTime = Math.max(0, Math.min(nextStartTime, nextEndTime - 0.25));
-  const endTime = Math.max(startTime + 0.25, nextEndTime);
+  const limit = mediaDuration && mediaDuration > 0 ? mediaDuration : Infinity;
+  const startTime = Math.max(0, Math.min(nextStartTime, nextEndTime - 0.25, limit - 0.25));
+  const endTime = Math.min(limit, Math.max(startTime + 0.25, nextEndTime));
   const startWordIndex = findWordIndexAtOrAfter(words, startTime);
   const endWordIndex = Math.max(startWordIndex, findWordIndexAtOrBefore(words, endTime));
 

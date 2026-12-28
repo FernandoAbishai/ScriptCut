@@ -36,7 +36,10 @@ export const CLIP_CAPTION_PRESETS: Record<NonNullable<CaptionStyle['preset']>, C
 };
 
 export function formatClipTime(seconds: number) {
-  const mins = Math.floor(seconds / 60);
-  const secs = Math.floor(seconds % 60);
-  return `${mins}:${secs.toString().padStart(2, '0')}`;
+  if (!Number.isFinite(seconds)) return '--:--';
+  const ms = Math.max(0, Math.round(seconds * 1000));
+  const minutes = Math.floor(ms / 60000);
+  const whole = String(Math.floor(ms / 1000) % 60).padStart(2, '0');
+  const fraction = String(ms % 1000).padStart(3, '0').replace(/0+$/, '');
+  return String(minutes) + ':' + whole + (fraction ? '.' + fraction : '');
 }

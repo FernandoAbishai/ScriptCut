@@ -33,7 +33,7 @@ async def lifespan(app: FastAPI):
     logger.info("ScriptCut backend shutting down")
 
 
-app = FastAPI(title="ScriptCut Backend", version="0.1.0", lifespan=lifespan)
+app = FastAPI(title="ScriptCut Backend", version="1.0.0", lifespan=lifespan)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=ALLOWED_CORS_ORIGINS,

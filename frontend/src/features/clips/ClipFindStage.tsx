@@ -1,4 +1,5 @@
-import { Film, Loader2, Users } from 'lucide-react';
+import { useState } from 'react';
+import { AudioLines, Film, Loader2, Users } from 'lucide-react';
 
 type ClipFindStageProps = {
   isProcessing: boolean;
@@ -8,6 +9,7 @@ type ClipFindStageProps = {
   selectionDurationLabel: string;
   speakerTurnCount: number;
   onDraftSelection: () => void;
+  onFindLocally: (target: 15 | 30 | 60) => void;
   onFindWithAI: () => void;
   onDraftSpeakerTurns: () => void;
 };
@@ -20,14 +22,30 @@ export default function ClipFindStage({
   selectionDurationLabel,
   speakerTurnCount,
   onDraftSelection,
+  onFindLocally,
   onFindWithAI,
   onDraftSpeakerTurns,
 }: ClipFindStageProps) {
   const hasSelection = selectedWordCount > 0;
+  const [target, setTarget] = useState<15 | 30 | 60>(30);
 
   return (
     <div className="space-y-3">
       <h3 className="text-xs font-medium text-editor-text">Choose moments</h3>
+      <section className="local-discovery">
+        <h4>Find clips on this device</h4>
+        <p>Use sentence breaks and pauses to suggest up to five moments. Review each before exporting.</p>
+        <div role="group" aria-label="Target clip length" className="studio-segments">
+          {([15, 30, 60] as const).map((seconds) => (
+            <button type="button" key={seconds} aria-pressed={target === seconds} onClick={() => setTarget(seconds)}>
+              {seconds}s
+            </button>
+          ))}
+        </div>
+        <button type="button" disabled={!hasWords || isProcessing} className="studio-primary w-full" onClick={() => onFindLocally(target)}>
+          <AudioLines size={16} /> Find clips locally
+        </button>
+      </section>
       <div className="rounded border border-editor-accent/30 bg-editor-accent/5 px-3 py-3 text-xs leading-5 text-editor-text-muted">
         <div className="font-medium text-editor-text">Draft from the transcript</div>
         <p className="mt-1">

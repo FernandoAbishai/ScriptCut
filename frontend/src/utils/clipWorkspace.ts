@@ -146,20 +146,16 @@ export function normalizeClipReviewDecisions(decisions: unknown): Record<string,
 export function getInitialClipWorkspaceStage(
   drafts: ClipDraft[],
   suggestions: ClipSuggestion[] = [],
+  decisions: Record<string, ClipReviewDecision> = {},
 ): ClipWorkspaceStage {
-  if (
-    drafts.some((draft) => REVIEW_STATUSES.has(draft.status || 'draft')) ||
-    getUnmatchedLegacyClipSuggestions(suggestions, drafts).length > 0
-  ) {
-    return 'review';
-  }
+  if (getPendingReviewItems(drafts, suggestions, decisions).length) return 'review';
   if (drafts.some((draft) => PREPARE_STATUSES.has(draft.status || 'draft'))) {
     return 'prepare';
   }
-  if (drafts.length > 0 && drafts.every((draft) => EXPORT_STATUSES.has(draft.status || 'draft'))) {
+  if (drafts.some((draft) => EXPORT_STATUSES.has(draft.status || 'draft'))) {
     return 'export';
   }
-  return 'find';
+  return getSkippedReviewItems(drafts, suggestions, decisions).length ? 'review' : 'find';
 }
 
 export function getUnmatchedLegacyClipSuggestions(

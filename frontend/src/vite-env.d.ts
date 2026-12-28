@@ -6,6 +6,7 @@ interface ElectronAPI {
   openFile: (options?: Record<string, unknown>) => Promise<string | null>;
   openDirectory: (options?: Record<string, unknown>) => Promise<string | null>;
   saveFile: (options?: Record<string, unknown>) => Promise<string | null>;
+  saveTextFile: (filename: string, content: string) => Promise<string | null>;
   openProject: () => Promise<string | null>;
   openSampleProject: () => Promise<unknown>;
   getBackendUrl: () => Promise<string>;

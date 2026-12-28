@@ -45,6 +45,8 @@ function main() {
   assert(lockRootVersion('package-lock.json') === productVersion, 'root lockfile metadata drifted from productVersion');
   assert(lockRootVersion('frontend/package-lock.json') === productVersion, 'frontend lockfile metadata drifted from productVersion');
 
+  const backendSource = fs.readFileSync(path.join(root, 'backend', 'main.py'), 'utf8');
+  assert(backendSource.includes('version="' + productVersion + '"'), 'backend metadata drifted from productVersion');
   const rendererSource = fs.readFileSync(path.join(root, 'frontend', 'src', 'utils', 'releaseInfo.ts'), 'utf8');
   const settingsSource = fs.readFileSync(path.join(root, 'frontend', 'src', 'components', 'SettingsPanel.tsx'), 'utf8');
   const homeSource = fs.readFileSync(path.join(root, 'frontend', 'src', 'components', 'HomeScreen.tsx'), 'utf8');
@@ -59,15 +61,15 @@ function main() {
   const parsed = parseAlphaReleaseTag(releaseTag, productVersion);
   assert(parsed?.productVersion === productVersion && parsed.iteration === 3 && parsed.channel === 'alpha', 'alpha parser did not round-trip the canonical tag');
   assert(formatAlphaReleaseTag(productVersion, parsed.iteration) === releaseTag, 'alpha formatter did not round-trip the parsed tag');
-  assert(formatPublicArtifactFilename(releaseTag, productVersion, 'arm64') === 'ScriptCut-v0.1.0-alpha.3-arm64.dmg', 'public artifact naming did not use the validated releaseTag');
-  assert(formatCandidateArtifactFilename(productVersion, 'arm64') === 'ScriptCut-0.1.0-arm64.dmg', 'candidate artifact naming did not use productVersion');
+  assert(formatPublicArtifactFilename(releaseTag, productVersion, 'arm64') === `ScriptCut-v${productVersion}-alpha.3-arm64.dmg`, 'public artifact naming did not use the validated releaseTag');
+  assert(formatCandidateArtifactFilename(productVersion, 'arm64') === `ScriptCut-${productVersion}-arm64.dmg`, 'candidate artifact naming did not use productVersion');
 
   expectFailure(() => validateAlphaReleaseTag('v0.1.1-alpha.1', productVersion), 'wrong product version tag');
-  expectFailure(() => validateAlphaReleaseTag('v0.1.0-alpha.0', productVersion), 'alpha.0');
-  expectFailure(() => validateAlphaReleaseTag('v0.1.0-beta.1', productVersion), 'beta tag');
-  expectFailure(() => validateAlphaReleaseTag('v0.1.0-alpha.2', productVersion, ['v0.1.0-alpha.1', 'v0.1.0-alpha.2']), 'existing alpha tag');
-  expectFailure(() => validateAlphaReleaseTag('v0.1.0-alpha.2', productVersion, ['v0.1.0-alpha.3']), 'non-monotonic alpha tag');
-  assert(validateAlphaReleaseTag(releaseTag, productVersion, ['v0.1.0-alpha.1', 'v0.1.0-alpha.2']).iteration === 3, 'monotonic alpha validation rejected the next iteration');
+  expectFailure(() => validateAlphaReleaseTag(`v${productVersion}-alpha.0`, productVersion), 'alpha.0');
+  expectFailure(() => validateAlphaReleaseTag(`v${productVersion}-beta.1`, productVersion), 'beta tag');
+  expectFailure(() => validateAlphaReleaseTag(`v${productVersion}-alpha.2`, productVersion, [`v${productVersion}-alpha.1`, `v${productVersion}-alpha.2`]), 'existing alpha tag');
+  expectFailure(() => validateAlphaReleaseTag(`v${productVersion}-alpha.2`, productVersion, [`v${productVersion}-alpha.3`]), 'non-monotonic alpha tag');
+  assert(validateAlphaReleaseTag(releaseTag, productVersion, [`v${productVersion}-alpha.1`, `v${productVersion}-alpha.2`]).iteration === 3, 'monotonic alpha validation rejected the next iteration');
 
   const publicSource = fs.readFileSync(path.join(root, 'scripts', 'prepare-public-release.js'), 'utf8');
   const candidateSource = fs.readFileSync(path.join(root, 'scripts', 'release-alpha.js'), 'utf8');

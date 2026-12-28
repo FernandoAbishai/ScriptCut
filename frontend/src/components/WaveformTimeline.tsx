@@ -1,15 +1,16 @@
-import { useRef, useEffect, useCallback, useState } from 'react';
+import { useRef, useEffect, useCallback, useState, useMemo } from 'react';
 import { useEditorStore } from '../store/editorStore';
-import { ZoomIn, ZoomOut, AlertTriangle, LocateFixed } from 'lucide-react';
-import { getPlaybackTimeState, getPlayableSeekTime } from '../utils/playback';
+import { formatTimecode } from '../utils/chapters';
+import { BookmarkPlus, ZoomIn, ZoomOut, AlertTriangle, LocateFixed } from 'lucide-react';
+import { getPreviewDuration } from '../utils/playback';
 
-export default function WaveformTimeline() {
+export default function WaveformTimeline({ onChapter }: { onChapter: () => void }) {
   const waveCanvasRef = useRef<HTMLCanvasElement>(null);
-  const headCanvasRef = useRef<HTMLCanvasElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   const [audioError, setAudioError] = useState<string | null>(null);
   const [zoom, setZoom] = useState(1);
-  const [waveformRevision, setWaveformRevision] = useState(0);
+  const [peaks, setPeaks] = useState<number[]>([]);
+  const chapters = useEditorStore((s) => s.chapters);
   const [followPlayhead, setFollowPlayhead] = useState(true);
 
   const videoUrl = useEditorStore((s) => s.videoUrl);
@@ -19,220 +20,108 @@ export default function WaveformTimeline() {
   const deletedRanges = useEditorStore((s) => s.deletedRanges);
   const editOperations = useEditorStore((s) => s.editOperations);
   const selectedWordIndices = useEditorStore((s) => s.selectedWordIndices);
-  const previewCuts = useEditorStore((s) => s.previewCuts);
-  const previewSourceRange = useEditorStore((s) => s.previewSourceRange);
   const currentTime = useEditorStore((s) => s.currentTime);
   const requestSeek = useEditorStore((s) => s.requestSeek);
   const setSelectedWordIndices = useEditorStore((s) => s.setSelectedWordIndices);
 
-  const audioContextRef = useRef<AudioContext | null>(null);
-  const audioBufferRef = useRef<AudioBuffer | null>(null);
-  const rafRef = useRef(0);
-  const currentTimeRef = useRef(0);
   const dragStartTimeRef = useRef<number | null>(null);
   const dragMovedRef = useRef(false);
   const manualScrollPauseUntilRef = useRef(0);
-  const playbackState = getPlaybackTimeState(currentTime, duration, deletedRanges, previewCuts && !previewSourceRange);
+  const previewDuration = useMemo(() => getPreviewDuration(duration, deletedRanges, true), [duration, deletedRanges]);
 
   useEffect(() => {
-    currentTimeRef.current = currentTime;
-  }, [currentTime]);
+    setAudioError(null);
+    setPeaks([]);
+    if (!videoUrl || !videoPath || !Number.isFinite(duration) || duration <= 0) return;
+    const controller = new AbortController();
+    const load = async () => {
+      try {
+        const url = new URL(videoUrl);
+        url.pathname = '/audio/waveform';
+        url.searchParams.set('duration', String(duration));
+        const response = await fetch(url, { signal: controller.signal });
+        if (!response.ok) throw new Error('No decodable audio track');
+        const data = await response.json();
+        if (!Array.isArray(data.peaks) || data.peaks.length === 0) throw new Error('No waveform data');
+        if (!controller.signal.aborted) setPeaks(data.peaks);
+      } catch {
+        if (!controller.signal.aborted) setAudioError('Waveform unavailable');
+      }
+    };
+    void load();
+    return () => controller.abort();
+  }, [duration, videoPath, videoUrl]);
 
   const drawStaticWaveform = useCallback(() => {
     const canvas = waveCanvasRef.current;
-    const buffer = audioBufferRef.current;
-    const timelineDuration = buffer?.duration || duration;
-    if (!canvas || timelineDuration <= 0) return;
-
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
-
-    const dpr = window.devicePixelRatio || 1;
-    const rect = canvas.getBoundingClientRect();
-    canvas.width = rect.width * dpr;
-    canvas.height = rect.height * dpr;
+    const ctx = canvas?.getContext('2d');
+    if (!canvas || !ctx) return;
+    const { width, height } = canvas.getBoundingClientRect();
+    if (!width || !height) return;
+    const dpr = Math.min(window.devicePixelRatio || 1, 16000 / width);
+    canvas.width = Math.round(width * dpr);
+    canvas.height = Math.round(height * dpr);
     ctx.scale(dpr, dpr);
+    if (duration <= 0 || !Number.isFinite(duration)) return;
 
-    const width = rect.width;
-    const height = rect.height;
-    const channelData = buffer?.getChannelData(0);
-    const samplesPerPixel = channelData ? Math.max(1, Math.floor(channelData.length / width)) : 0;
-
-    ctx.clearRect(0, 0, width, height);
-
-    for (const range of deletedRanges) {
-      const x1 = (range.start / timelineDuration) * width;
-      const x2 = (range.end / timelineDuration) * width;
-      ctx.fillStyle = 'rgba(239, 68, 68, 0.15)';
-      ctx.fillRect(x1, 0, x2 - x1, height);
-    }
-
-    for (const operation of editOperations) {
-      if (operation.kind === 'delete') continue;
-      const x1 = (operation.start / timelineDuration) * width;
-      const x2 = (operation.end / timelineDuration) * width;
-      ctx.fillStyle =
-        operation.kind === 'mute'
-          ? 'rgba(99, 102, 241, 0.18)'
-          : operation.kind === 'room-tone'
-            ? 'rgba(245, 158, 11, 0.18)'
-          : operation.kind === 'caption-only'
-            ? 'rgba(148, 163, 184, 0.18)'
-            : 'rgba(34, 197, 94, 0.12)';
-      ctx.fillRect(x1, 0, x2 - x1, height);
-    }
-
-    if (selectedWordIndices.length > 0 && words.length > 0) {
-      const selectedRanges = getSelectedTimeRanges(words, selectedWordIndices);
-      for (const range of selectedRanges) {
-        const x1 = (range.start / timelineDuration) * width;
-        const x2 = (range.end / timelineDuration) * width;
-        ctx.fillStyle = 'rgba(99, 102, 241, 0.28)';
-        ctx.fillRect(x1, 0, Math.max(2, x2 - x1), height);
-        ctx.strokeStyle = 'rgba(255, 255, 255, 0.45)';
-        ctx.lineWidth = 1;
-        ctx.strokeRect(x1, 0.5, Math.max(2, x2 - x1), height - 1);
+    const rulerHeight = 21;
+    const plotHeight = Math.max(0, height - rulerHeight);
+    const center = rulerHeight + plotHeight / 2;
+    const px = (time: number) => time * width / duration;
+    const tick = [0.1, 0.25, 0.5, 1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600, 7200, 14400]
+      .find((spacing) => px(spacing) >= 86) ?? 21600;
+    ctx.font = '10px ui-monospace, monospace';
+    ctx.fillStyle = '#151720';
+    ctx.fillRect(0, rulerHeight, width, plotHeight);
+    for (let i = 0; i * tick / 4 < duration; i++) {
+      const time = i * tick / 4;
+      const x = Math.round(px(time));
+      const major = i % 4 === 0;
+      if (major) {
+        ctx.fillStyle = '#a3a9bc';
+        ctx.fillText(formatTimecode(time, tick < 1), x + 5, 13);
       }
+      ctx.fillStyle = major ? '#383c4b' : '#313443';
+      ctx.fillRect(x, major ? 7 : 16, 1, major ? height - 7 : 5);
     }
 
-    const mid = height / 2;
-    ctx.beginPath();
-    ctx.strokeStyle = '#4a4d5e';
-    ctx.lineWidth = 1;
-
-    if (!channelData) {
-      ctx.moveTo(0, mid);
-      ctx.lineTo(width, mid);
-      ctx.stroke();
-
-      ctx.beginPath();
-      ctx.strokeStyle = '#2a2d3a';
-      const tickCount = Math.max(2, Math.min(12, Math.floor(timelineDuration / 10)));
-      for (let tick = 0; tick <= tickCount; tick++) {
-        const x = (tick / tickCount) * width;
-        ctx.moveTo(x, height * 0.25);
-        ctx.lineTo(x, height * 0.75);
-      }
-      ctx.stroke();
-      return;
+    ctx.fillStyle = peaks.length ? '#959bc9' : '#43485c';
+    for (let x = 0; x < width; x += 2.5) {
+      const start = Math.floor(x / width * peaks.length);
+      const end = Math.min(peaks.length, Math.ceil((x + 2.5) / width * peaks.length));
+      let peak = 0;
+      for (let sample = start; sample < end; sample++) peak = Math.max(peak, peaks[sample]);
+      const size = Math.max(1.5, Math.sqrt(peak / 255) * (plotHeight - 8));
+      ctx.fillRect(x, center - size / 2, 1.7, size);
     }
 
-    for (let x = 0; x < width; x++) {
-      const start = x * samplesPerPixel;
-      const end = Math.min(start + samplesPerPixel, channelData.length);
-
-      let min = 0;
-      let max = 0;
-      for (let i = start; i < end; i++) {
-        if (channelData[i] < min) min = channelData[i];
-        if (channelData[i] > max) max = channelData[i];
-      }
-
-      const yMin = mid + min * mid * 0.9;
-      const yMax = mid + max * mid * 0.9;
-      ctx.moveTo(x, yMin);
-      ctx.lineTo(x, yMax);
+    const drawRegion = (start: number, end: number, color: string, edge: string) => {
+      const x = px(start);
+      const span = Math.max(2, px(end - start));
+      ctx.fillStyle = color;
+      ctx.fillRect(x, rulerHeight, span, plotHeight);
+      ctx.fillStyle = edge;
+      ctx.fillRect(x, rulerHeight, span, 2);
+      ctx.fillRect(x, rulerHeight, 1, plotHeight);
+      ctx.fillRect(x + span - 1, rulerHeight, 1, plotHeight);
+    };
+    for (const { kind, start, end } of editOperations) {
+      if (kind === 'delete' || kind === 'speaker-label') continue;
+      const color = kind === 'mute' ? '#a28aff' : kind === 'room-tone' ? '#eeb056' : '#92b8c9';
+      drawRegion(start, end, color + '40', color);
     }
-    ctx.stroke();
-  }, [deletedRanges, duration, editOperations, selectedWordIndices, words]);
+    for (const { start, end } of deletedRanges) drawRegion(start, end, '#7b263e90', '#ff8697');
+    for (const { start, end } of getSelectedTimeRanges(words, selectedWordIndices)) {
+      drawRegion(start, end, '#7955ef60', '#c9b7ff');
+    }
+  }, [duration, peaks, editOperations, deletedRanges, words, selectedWordIndices]);
 
   useEffect(() => {
-    if (!videoUrl || !videoPath) return;
-    let canceled = false;
-    const controller = new AbortController();
-
-    setAudioError(null);
-    audioBufferRef.current = null;
-    setWaveformRevision((revision) => revision + 1);
-
-    const loadAudio = async () => {
-      try {
-        await audioContextRef.current?.close();
-        const ctx = new AudioContext();
-        audioContextRef.current = ctx;
-
-        const response = await fetch(videoUrl, { signal: controller.signal });
-        if (!response.ok) throw new Error(`HTTP ${response.status}`);
-        const arrayBuffer = await response.arrayBuffer();
-        const audioBuffer = await ctx.decodeAudioData(arrayBuffer);
-        if (canceled) return;
-        audioBufferRef.current = audioBuffer;
-        setWaveformRevision((revision) => revision + 1);
-      } catch (err) {
-        if (canceled || (err instanceof DOMException && err.name === 'AbortError')) return;
-        console.warn('Could not decode audio for waveform:', err);
-        audioBufferRef.current = null;
-        setAudioError('Waveform unavailable');
-        setWaveformRevision((revision) => revision + 1);
-      }
-    };
-
-    loadAudio();
-
-    return () => {
-      canceled = true;
-      controller.abort();
-      void audioContextRef.current?.close();
-      audioContextRef.current = null;
-    };
-  }, [videoUrl, videoPath]);
-
-  // Redraw static layer when deletedRanges change
-  useEffect(() => {
+    const canvas = waveCanvasRef.current;
+    if (!canvas) return;
+    const observer = new ResizeObserver(drawStaticWaveform);
+    observer.observe(canvas);
     drawStaticWaveform();
-  }, [drawStaticWaveform, waveformRevision]);
-
-  useEffect(() => {
-    drawStaticWaveform();
-  }, [drawStaticWaveform, zoom]);
-
-  // Lightweight RAF loop for playhead only -- reads store time from a ref,
-  // never triggers React re-renders
-  useEffect(() => {
-    const headCanvas = headCanvasRef.current;
-    const waveCanvas = waveCanvasRef.current;
-    if (!headCanvas || !waveCanvas) return;
-
-    const tick = () => {
-      const ctx = headCanvas.getContext('2d');
-      if (!ctx) { rafRef.current = requestAnimationFrame(tick); return; }
-
-      const dur = audioBufferRef.current?.duration || duration;
-
-      const dpr = window.devicePixelRatio || 1;
-      const rect = headCanvas.getBoundingClientRect();
-      if (headCanvas.width !== waveCanvas.width || headCanvas.height !== waveCanvas.height) {
-        headCanvas.width = rect.width * dpr;
-        headCanvas.height = rect.height * dpr;
-      }
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-
-      const width = rect.width;
-      const height = rect.height;
-      ctx.clearRect(0, 0, width, height);
-
-      if (dur > 0) {
-        const px = (currentTimeRef.current / dur) * width;
-        ctx.beginPath();
-        ctx.strokeStyle = '#6366f1';
-        ctx.lineWidth = 2;
-        ctx.moveTo(px, 0);
-        ctx.lineTo(px, height);
-        ctx.stroke();
-      }
-
-      rafRef.current = requestAnimationFrame(tick);
-    };
-
-    rafRef.current = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(rafRef.current);
-  }, [videoUrl, duration]);
-
-  useEffect(() => {
-    const observer = new ResizeObserver(() => {
-      drawStaticWaveform();
-    });
-    if (containerRef.current) observer.observe(containerRef.current);
     return () => observer.disconnect();
   }, [drawStaticWaveform]);
 
@@ -240,7 +129,7 @@ export default function WaveformTimeline() {
     if (!followPlayhead || dragStartTimeRef.current !== null) return;
     if (Date.now() < manualScrollPauseUntilRef.current) return;
     const container = containerRef.current?.querySelector('[data-timeline-scroll="true"]');
-    const canvas = headCanvasRef.current;
+    const canvas = waveCanvasRef.current;
     if (!(container instanceof HTMLDivElement) || !canvas || duration <= 0) return;
 
     const playheadX = (currentTime / duration) * canvas.getBoundingClientRect().width;
@@ -251,15 +140,15 @@ export default function WaveformTimeline() {
     if (playheadX < viewStart + margin || playheadX > viewEnd - margin) {
       container.scrollTo({
         left: Math.max(0, playheadX - container.clientWidth * 0.45),
-        behavior: 'smooth',
+        behavior: 'auto',
       });
     }
   }, [currentTime, duration, followPlayhead, zoom]);
 
   const timeFromPointer = useCallback(
     (e: React.MouseEvent<HTMLCanvasElement>) => {
-      if (!headCanvasRef.current || duration === 0) return;
-      const rect = headCanvasRef.current.getBoundingClientRect();
+      if (!waveCanvasRef.current || duration === 0) return;
+      const rect = waveCanvasRef.current.getBoundingClientRect();
       const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
       return ratio * duration;
     },
@@ -285,6 +174,7 @@ export default function WaveformTimeline() {
     (e: React.MouseEvent<HTMLCanvasElement>) => {
       const rawTime = timeFromPointer(e);
       if (rawTime === undefined) return;
+      if (e.button !== 0) return;
       dragStartTimeRef.current = rawTime;
       dragMovedRef.current = false;
       manualScrollPauseUntilRef.current = Date.now() + 1200;
@@ -314,17 +204,15 @@ export default function WaveformTimeline() {
       if (dragMovedRef.current) {
         selectWordsForTimeRange(startTime, rawTime);
         const direction = rawTime < currentTime ? 'backward' : 'forward';
-        const nextTime = getPlayableSeekTime(Math.min(startTime, rawTime), deletedRanges, previewCuts, direction);
-        requestSeek(nextTime, direction, false);
+        requestSeek(Math.min(startTime, rawTime), direction, false);
         dragMovedRef.current = false;
         return;
       }
 
       const direction = rawTime < currentTime ? 'backward' : 'forward';
-      const nextTime = getPlayableSeekTime(rawTime, deletedRanges, previewCuts, direction);
-      requestSeek(nextTime, direction, false);
+      requestSeek(rawTime, direction, false);
     },
-    [currentTime, deletedRanges, previewCuts, requestSeek, selectWordsForTimeRange, timeFromPointer],
+    [currentTime, requestSeek, selectWordsForTimeRange, timeFromPointer],
   );
 
   if (!videoUrl) {
@@ -338,13 +226,17 @@ export default function WaveformTimeline() {
   return (
     <div ref={containerRef} className="w-full h-full flex flex-col">
       <div className="flex shrink-0 items-center justify-between px-3 py-1">
-        <span className="text-xs font-semibold text-editor-text">
-          Timeline
-        </span>
+        <div className="flex items-center gap-3">
+          <span className="text-xs font-semibold text-editor-text">Timeline</span>
+          <span className="timeline-source">Source {formatTimecode(currentTime, true)}</span>
+          {deletedRanges.length > 0 && (
+            <span className="timeline-saved">{(duration - previewDuration).toFixed(1)}s cut</span>
+          )}
+          <button type="button" className="studio-quiet timeline-add" aria-label="Add chapter" title="Add chapter (M)"
+            disabled={!words.length || duration <= 0} onClick={onChapter}><BookmarkPlus size={14} /> Chapter <kbd>M</kbd></button>
+        </div>
         <div className="flex items-center gap-1">
-          <span className="mr-1 hidden font-mono text-[10px] text-editor-text-muted sm:inline">
-            {formatTimelineTime(playbackState.previewTime)} / {formatTimelineTime(playbackState.previewDuration)}
-          </span>
+          <span className="timeline-zoom">{zoom}×</span>
           <button
             type="button"
             onClick={() => setFollowPlayhead((current) => !current)}
@@ -369,6 +261,7 @@ export default function WaveformTimeline() {
             type="button"
             onClick={() => setZoom((current) => Math.min(8, current + 0.5))}
             className="rounded p-1 text-editor-text-muted hover:bg-editor-surface hover:text-editor-text"
+            disabled={zoom >= 8}
             title="Zoom in"
             aria-label="Zoom in"
           >
@@ -386,9 +279,8 @@ export default function WaveformTimeline() {
         }}
       >
         <div className="relative h-full min-w-full" style={{ width: `${zoom * 100}%` }}>
-          <canvas ref={waveCanvasRef} className="absolute inset-0 h-full w-full" />
           <canvas
-            ref={headCanvasRef}
+            ref={waveCanvasRef}
             aria-label="Interactive waveform timeline"
             className="absolute inset-0 h-full w-full cursor-crosshair"
             onMouseDown={handleMouseDown}
@@ -399,6 +291,12 @@ export default function WaveformTimeline() {
               dragMovedRef.current = false;
             }}
           />
+          <div className="timeline-playhead" style={{ left: (duration ? currentTime / duration * 100 : 0) + '%' }} />
+          {duration > 0 && chapters.filter((chapter) => chapter.time < duration).map((chapter) => (
+            <button key={chapter.id} className="chapter-flag" type="button" title={chapter.title}
+              aria-label={'Go to chapter ' + chapter.title}
+              style={{ left: chapter.time / duration * 100 + '%' }} onClick={() => requestSeek(chapter.time)} />
+          ))}
         </div>
         {audioError && (
           <div className="pointer-events-none absolute inset-x-3 top-2 flex items-center gap-1.5 rounded bg-editor-bg/80 px-2 py-1 text-[10px] text-editor-text-muted" role="status" aria-live="polite">
@@ -409,13 +307,6 @@ export default function WaveformTimeline() {
       </div>
     </div>
   );
-}
-
-function formatTimelineTime(seconds: number) {
-  const safeSeconds = Math.max(0, Number.isFinite(seconds) ? seconds : 0);
-  const minutes = Math.floor(safeSeconds / 60);
-  const remaining = Math.floor(safeSeconds % 60);
-  return `${minutes}:${remaining.toString().padStart(2, '0')}`;
 }
 
 function getSelectedTimeRanges(words: Array<{ start: number; end: number }>, selectedWordIndices: number[]) {

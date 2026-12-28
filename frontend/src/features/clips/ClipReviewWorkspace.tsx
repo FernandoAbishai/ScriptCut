@@ -1,3 +1,4 @@
+import { formatClipTime } from './presentation';
 import { Check, Play, RotateCcw, SkipForward } from 'lucide-react';
 import type { ClipSuggestion, Word } from '../../types/project';
 import { getClipTranscript } from '../../utils/clipDrafts';
@@ -156,12 +157,4 @@ function ClipSuggestionReviewCard({
 
 function formatDuration(seconds: number) {
   return Number.isFinite(seconds) && seconds > 0 ? `${Math.round(seconds)}s` : 'Duration unavailable';
-}
-
-function formatClipTime(seconds: number) {
-  if (!Number.isFinite(seconds)) return '--:--';
-  const totalSeconds = Math.max(0, Math.round(seconds));
-  const minutes = Math.floor(totalSeconds / 60);
-  const remainder = totalSeconds % 60;
-  return `${minutes}:${remainder.toString().padStart(2, '0')}`;
 }

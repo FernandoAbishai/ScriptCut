@@ -14,9 +14,11 @@ import {
   Loader2,
   LogOut,
   RefreshCw,
+  History,
+  X,
   Smartphone,
 } from 'lucide-react';
-import { RELEASE_LINKS } from '../utils/releaseInfo';
+import { RELEASE_LINKS, SCRIPTCUT_PRODUCT_VERSION } from '../utils/releaseInfo';
 import {
   getCoreReadiness,
   getCoreReadinessBlockers,
@@ -50,11 +52,13 @@ type HomeScreenProps = {
   onLoadProject: () => void | Promise<void>;
   onOpenSample: () => void | Promise<void>;
   isOpeningSample: boolean;
+  openingMedia: boolean;
   recoveryCandidate: AutosaveCandidate | null;
   recoveryError: string;
   recentProjects: RecentProject[];
   onRecoverAutosave: (candidate: AutosaveCandidate, snapshotIndex?: number) => void | Promise<void>;
   onDismissRecovery: () => void;
+  onForgetRecentProject: (path: string) => void;
   onOpenRecentProject: (project: RecentProject) => void | Promise<void>;
   systemChecks: SystemChecksResponse | null;
   systemChecksError: string;
@@ -84,12 +88,14 @@ export default function HomeScreen({
   onLoadProject,
   onOpenSample,
   isOpeningSample,
+  openingMedia,
   recoveryCandidate,
   recoveryError,
   recentProjects,
   onRecoverAutosave,
   onDismissRecovery,
   onOpenRecentProject,
+  onForgetRecentProject,
   systemChecks,
   systemChecksError,
   backendStartupError,
@@ -112,11 +118,12 @@ export default function HomeScreen({
     backendStartupError,
     isChecking: isCheckingSystem,
   });
+  const recent = recentProjects.filter((project) => project.path !== recoveryCandidate?.path);
   const [setupDetailsOpen, setSetupDetailsOpen] = useState(false);
   const setupHeadingRef = useRef<HTMLHeadingElement>(null);
 
   const setupButtonRef = useRef<HTMLButtonElement>(null);
-  const workflowPending = isElectron ? isCheckingSystem || isOpeningSample : isBrowserUploading;
+  const workflowPending = isElectron ? isCheckingSystem || isOpeningSample || openingMedia : isBrowserUploading;
 
   useEffect(() => {
     if (readiness === 'needs-setup') setSetupDetailsOpen(true);
@@ -153,6 +160,7 @@ export default function HomeScreen({
           <div className="flex shrink-0 items-center gap-1.5">
             <img src="./brand/scriptcut-mark.svg" alt="" className="h-9 w-9" />
             <span className="start-brand">ScriptCut</span>
+            <span className="ml-1 text-xs text-editor-text-muted">{SCRIPTCUT_PRODUCT_VERSION} alpha</span>
           </div>
           {isElectron ? (
             <button type="button" onClick={onExit} className="start-utility-button">
@@ -166,150 +174,142 @@ export default function HomeScreen({
       </header>
 
       <main className="start-content">
-        <section className="start-intro" aria-labelledby="start-heading">
-          <div>
-            <h1 id="start-heading">Edit video like<br className="start-title-break" /> a document.</h1>
-            <p className="start-intro-copy">
-              Turn a recording into an editable transcript, then cut a full video or pull out clips.
-            </p>
-          </div>
-          <TranscriptExample />
-        </section>
-
-        <section aria-label="Start a new edit">
-          <div className="start-workflows">
-            <StartWorkflowButton
-              icon={<Clapperboard className="h-5 w-5" aria-hidden="true" />}
-              title="Edit a Video"
-              detail="Cut and refine a full recording from its transcript."
-              onClick={() => void onOpenWorkflow('full-video')}
-              disabled={workflowPending}
-            />
-            <StartWorkflowButton
-              icon={<Smartphone className="h-5 w-5" aria-hidden="true" />}
-              title="Create Clips"
-              detail="Find moments and prepare clips for social video."
-              onClick={() => void onOpenWorkflow('short')}
-              disabled={workflowPending}
-            />
-          </div>
-          {isElectron && (
-            <div className="mt-2 flex flex-wrap items-center gap-x-2">
-              <button
-                type="button"
-                onClick={() => void onOpenSample()}
+        <div className="start-intro">
+          <section aria-labelledby="start-heading">
+            <h1 id="start-heading">Start a new edit</h1>
+            <div className="start-workflows">
+              <StartWorkflowButton
+                icon={<Clapperboard className="h-5 w-5" aria-hidden="true" />}
+                title="Edit a Video"
+                detail="Cut a recording by editing its transcript."
+                onClick={() => void onOpenWorkflow('full-video')}
                 disabled={workflowPending}
-                className="start-utility-button"
-              >
-                <BookOpen className="h-4 w-4" aria-hidden="true" />
-                {isOpeningSample ? 'Opening sample…' : 'Try sample project'}
-              </button>
-              <span className="text-xs text-editor-text-muted">Practice with a recording and its transcript.</span>
+              />
+              <StartWorkflowButton
+                icon={<Smartphone className="h-5 w-5" aria-hidden="true" />}
+                title="Create Clips"
+                detail="Find moments and frame them for sharing."
+                onClick={() => void onOpenWorkflow('short')}
+                disabled={workflowPending}
+              />
             </div>
-          )}
-          {!isElectron && (
-            <>
-              <div
-                onDragOver={(event) => event.preventDefault()}
-                onDrop={onBrowserDrop}
-                className="start-dropzone"
-              >
-                <ArrowDownToLine className="h-4 w-4 shrink-0" aria-hidden="true" />
-                <span className="min-w-0">
-                  {isBrowserUploading
-                    ? 'Uploading ' + (browserUploadName || 'media') + '…'
-                    : 'Drop a video or audio file here to start a full edit.'}
-                </span>
+            {isElectron && (
+              <div className="mt-2 flex flex-wrap items-center gap-x-2">
+                <button
+                  type="button"
+                  onClick={() => void onOpenSample()}
+                  disabled={workflowPending}
+                  className="start-utility-button"
+                >
+                  <BookOpen className="h-4 w-4" aria-hidden="true" />
+                  {isOpeningSample ? 'Opening sample…' : 'Try sample project'}
+                </button>
+                <span className="text-xs text-editor-text-muted">Includes a ready-made transcript.</span>
               </div>
-              {browserUploadError && (
-                <CreatorNotice className="mt-3" notice={getCreatorErrorPresentation('media-upload', browserUploadError)} />
-              )}
-              <p className="mt-2 text-xs leading-5 text-editor-text-muted">
-                Use the desktop app for native file access, autosave and direct exports.
-              </p>
-            </>
-          )}
-        </section>
+            )}
+            {!isElectron && (
+              <>
+                <div
+                  onDragOver={(event) => event.preventDefault()}
+                  onDrop={onBrowserDrop}
+                  className="start-dropzone"
+                >
+                  <ArrowDownToLine className="h-4 w-4 shrink-0" aria-hidden="true" />
+                  <span className="min-w-0">
+                    {isBrowserUploading
+                      ? 'Uploading ' + (browserUploadName || 'media') + '…'
+                      : 'Drop a video or audio file here to start a full edit.'}
+                  </span>
+                </div>
+                {browserUploadError && (
+                  <CreatorNotice className="mt-3" notice={getCreatorErrorPresentation('media-upload', browserUploadError)} />
+                )}
+                <p className="mt-2 text-xs leading-5 text-editor-text-muted">
+                  Use the desktop app for native file access, autosave and direct exports.
+                </p>
+              </>
+            )}
+          </section>
+
+          {isElectron && recoveryCandidate ? (
+            <section className="start-resume" aria-labelledby="last-edit-heading">
+              <div className="flex items-center gap-2 text-editor-text-muted">
+                <History size={17} aria-hidden="true" />
+                <h2 id="last-edit-heading" className="text-sm font-medium">Last session</h2>
+                <button type="button" aria-label="Dismiss last session" title="Dismiss" onClick={onDismissRecovery}
+                  className="studio-icon ml-auto" disabled={workflowPending}><X size={16} /></button>
+              </div>
+              <div className="my-auto min-w-0 py-5" title={recoveryCandidate.videoPath}>
+                <p className="truncate text-xl font-semibold">{recoveryCandidate.videoPath.split(/[\\/]/).pop()}</p>
+                <p className="mt-1 text-sm text-editor-text-muted">
+                  Autosaved {new Date(recoveryCandidate.modifiedAt).toLocaleString()}
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+                <button type="button" className="studio-primary" disabled={workflowPending}
+                  onClick={() => void onRecoverAutosave(recoveryCandidate)}>
+                  Continue editing <ArrowRight size={14} />
+                </button>
+                {getAutosaveEarlierPaths(recoveryCandidate).length > 0 && (
+                  <details className="start-snapshots">
+                    <summary className="cursor-pointer text-xs text-editor-text-muted">Earlier versions</summary>
+                    <div className="flex gap-1 pt-1">
+                      {getAutosaveEarlierPaths(recoveryCandidate).map(({ path, index }) => (
+                        <button type="button" className="studio-quiet" key={path} disabled={workflowPending}
+                          onClick={() => void onRecoverAutosave(recoveryCandidate, index)}>
+                          {index === 1 ? 'Previous' : index + ' saves ago'}
+                        </button>
+                      ))}
+                    </div>
+                  </details>
+                )}
+              </div>
+            </section>
+          ) : <TranscriptExample />}
+        </div>
 
         {isElectron && (
           <section className="start-projects" aria-labelledby="resume-work-heading">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 id="resume-work-heading" className="text-base font-semibold text-editor-text">Recent projects</h2>
-              <button
-                type="button"
-                onClick={() => void onLoadProject()}
-                disabled={workflowPending}
-                className="start-utility-button start-open-project"
-              >
+              <div>
+                <h2 id="resume-work-heading" className="text-base font-semibold text-editor-text">Recent projects</h2>
+                {!recent.length && (
+                  <p className="mt-1 text-sm text-editor-text-muted">Open a saved project to add it here.</p>
+                )}
+              </div>
+              <button type="button" onClick={() => void onLoadProject()} disabled={workflowPending}
+                className="start-utility-button start-open-project">
                 <FileInput className="h-4 w-4" aria-hidden="true" />
                 Open Project
               </button>
             </div>
-            {!recoveryCandidate && !recoveryError && recentProjects.length === 0 && (
-              <p className="mt-2 text-sm text-editor-text-muted">Projects you save or open will appear here.</p>
-            )}
-            {recoveryCandidate && (
-              <div className="mt-3 rounded-lg border border-editor-warning/30 bg-editor-warning/10 p-3">
-                <div className="flex items-start gap-2">
-                  <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-editor-warning" aria-hidden="true" />
-                  <div className="min-w-0 flex-1">
-                    <div className="text-sm font-medium text-editor-text">Recover your last session</div>
-                    <div className="mt-1 truncate text-[11px] text-editor-text-muted" title={recoveryCandidate.videoPath}>
-                      {recoveryCandidate.videoPath.split(/[\\/]/).pop()} · Autosaved {new Date(recoveryCandidate.modifiedAt).toLocaleString()}
-                    </div>
-                    <div className="mt-3 flex flex-wrap gap-2">
-                      <button
-                        type="button"
-                        onClick={() => void onRecoverAutosave(recoveryCandidate)}
-                        className="rounded bg-editor-accent px-3 py-1.5 text-xs font-medium text-white hover:bg-editor-accent-hover"
-                      >
-                        Recover
-                      </button>
-                      {getAutosaveEarlierPaths(recoveryCandidate).map(({ path, index }) => (
-                        <button
-                          type="button"
-                          key={path}
-                          onClick={() => void onRecoverAutosave(recoveryCandidate, index)}
-                          className="rounded bg-editor-surface px-3 py-1.5 text-xs text-editor-text-muted hover:text-editor-text"
-                        >
-                          Earlier {index}
-                        </button>
-                      ))}
-                      <button
-                        type="button"
-                        onClick={onDismissRecovery}
-                        className="rounded bg-editor-surface px-3 py-1.5 text-xs text-editor-text-muted hover:text-editor-text"
-                      >
-                        Dismiss
-                      </button>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            )}
-
             {recoveryError && <CreatorNotice className="mt-3" notice={getCreatorErrorPresentation('recovery', recoveryError)} />}
-            {recentProjects.length > 0 && (
-              <div className="mt-2">
-                {recentProjects.map((project) => (
-                  <button
-                    type="button"
-                    key={project.path}
-                    onClick={() => void onOpenRecentProject(project)}
-                    className="start-project-row"
-                    title={project.path}
-                  >
-                    <FileInput className="h-4 w-4 shrink-0 text-editor-text-muted" aria-hidden="true" />
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate text-sm text-editor-text">{project.videoPath.split(/[\\/]/).pop()}</span>
-                      <span className="mt-0.5 block truncate text-xs text-editor-text-muted">
-                        {project.source === 'autosave' ? 'Recovered snapshot' : 'Saved project'} · {new Date(project.modifiedAt).toLocaleString()}
-                      </span>
-                    </span>
-                    <ArrowRight className="h-4 w-4 shrink-0 text-editor-text-muted" aria-hidden="true" />
-                  </button>
-                ))}
-              </div>
+            {recent.length > 0 && (
+              <ul className="mt-2">
+                {recent.map((project) => {
+                  const fileName = (project.source === 'project' ? project.path : project.videoPath).split(/[\\/]/).pop();
+                  return (
+                    <li key={project.path} className="flex items-center gap-2">
+                      <button type="button" disabled={workflowPending} onClick={() => void onOpenRecentProject(project)}
+                        className="start-project-row" title={project.path}>
+                        <FileInput size={16} className="shrink-0 text-editor-text-muted" aria-hidden="true" />
+                        <span className="min-w-0 flex-1">
+                          <span className="block truncate text-sm text-editor-text">{fileName}</span>
+                          <span className="mt-0.5 block truncate text-xs text-editor-text-muted">
+                            {project.source === 'autosave' ? 'Recovered snapshot' : project.videoPath.split(/[\\/]/).pop()}
+                          </span>
+                        </span>
+                        <span className="text-xs text-editor-text-muted">{new Date(project.modifiedAt).toLocaleString()}</span>
+                        <ArrowRight size={16} className="shrink-0 text-editor-text-muted" aria-hidden="true" />
+                      </button>
+                      <button type="button" className="studio-icon" aria-label={'Remove ' + fileName + ' from recent projects'}
+                        onClick={() => onForgetRecentProject(project.path)} title="Remove from list. Keeps the project file.">
+                        <X size={15} />
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
             )}
           </section>
         )}
@@ -354,7 +354,7 @@ function TranscriptExample() {
     <figure className="start-example">
       <figcaption>
         <AudioLines className="h-4 w-4 text-editor-accent" aria-hidden="true" />
-        <span>Transcript preview<span className="sr-only"> showing a filler word marked for removal</span></span>
+        <span>Edit video like a document<span className="sr-only">. Example transcript showing a filler word marked for removal.</span></span>
         <span className="ml-auto text-editor-text-muted">Example</span>
       </figcaption>
       <div className="start-example-body" aria-hidden="true">

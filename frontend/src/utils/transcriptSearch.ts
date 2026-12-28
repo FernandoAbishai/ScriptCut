@@ -47,5 +47,5 @@ function normalizeQuery(query: string) {
 }
 
 function normalizeToken(token: string) {
-  return token.toLowerCase().replace(/[^a-z0-9\u00c0-\u024f]+/gi, '');
+  return token.toLowerCase().normalize('NFD').replace(/[^\p{L}\p{N}]+/gu, '');
 }

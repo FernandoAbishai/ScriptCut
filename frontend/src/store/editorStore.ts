@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { temporal } from 'zundo';
-import type { Word, Segment, DeletedRange, EditOperation, EditOperationKind, ProjectExportOptions, TranscriptionResult } from '../types/project';
+import { normalizeChapters } from '../utils/chapters';
+import type { Chapter, Word, Segment, DeletedRange, EditOperation, EditOperationKind, ProjectExportOptions, TranscriptionResult } from '../types/project';
 import type { ClipPresentationPreview } from '../utils/clipPresentation';
 import { useAIStore } from './aiStore';
 import { invalidateClipDraftsForTimelineChange } from '../utils/clipDrafts';
@@ -13,6 +14,7 @@ interface EditorState {
   videoUrl: string | null;
   words: Word[];
   segments: Segment[];
+  chapters: Chapter[];
   deletedRanges: DeletedRange[];
   editOperations: EditOperation[];
   exportOptions: ProjectExportOptions;
@@ -64,6 +66,9 @@ interface EditorActions {
   setExportOptions: (options: ProjectExportOptions | ((current: ProjectExportOptions) => ProjectExportOptions)) => void;
   setSelectedWordIndices: (indices: number[]) => void;
   setHoveredWordIndex: (index: number | null) => void;
+  saveChapter: (chapter: Chapter) => void;
+  removeChapter: (id: string) => void;
+  correctWord: (index: number, text: string, all?: boolean) => void;
   deleteSelectedWords: () => void;
   muteSelectedWords: () => void;
   replaceSelectedWordsWithRoomTone: () => void;
@@ -90,6 +95,7 @@ interface ProjectData {
   videoPath: string;
   words?: Word[];
   segments?: Segment[];
+  chapters?: Chapter[];
   deletedRanges?: DeletedRange[];
   editOperations?: EditOperation[];
   exportOptions?: ProjectExportOptions;
@@ -103,6 +109,7 @@ const initialState: EditorState = {
   videoUrl: null,
   words: [],
   segments: [],
+  chapters: [],
   deletedRanges: [],
   editOperations: [],
   exportOptions: {
@@ -193,6 +200,7 @@ export const useEditorStore = create<EditorState & EditorActions>()(
         set({
           words: result.words,
           segments: annotatedSegments,
+          chapters: [],
           language: result.language,
           activeWordIndex: getWordIndexAtTime(result.words, get().currentTime),
           deletedRanges: [],
@@ -246,29 +254,41 @@ export const useEditorStore = create<EditorState & EditorActions>()(
       setSelectedWordIndices: (indices) => set({ selectedWordIndices: indices }),
       setHoveredWordIndex: (index) => set({ hoveredWordIndex: index }),
 
-      deleteSelectedWords: () => {
-        const { selectedWordIndices, words, deletedRanges, editOperations } = get();
-        if (selectedWordIndices.length === 0) return;
-        if (isClipTimelineMutationBlocked()) return;
+      saveChapter: (chapter) => {
+        const { chapters, duration } = get();
+        const [next] = normalizeChapters([chapter]);
+        if (!next || next.time >= duration ||
+          chapters.some((entry) => entry.id !== next.id && entry.time === next.time)) return;
+        const others = chapters.filter((entry) => entry.id !== next.id);
+        set({ chapters: [...others, next].sort((a, b) => a.time - b.time) });
+      },
+      removeChapter: (id) => set((state) => ({
+        chapters: state.chapters.filter((entry) => entry.id !== id),
+      })),
 
-        const sorted = [...selectedWordIndices].sort((a, b) => a - b);
-        const startWord = words[sorted[0]];
-        const endWord = words[sorted[sorted.length - 1]];
-        const usedIds = collectEditIds(deletedRanges, editOperations);
-
-        const newRange: DeletedRange = {
-          id: createUniqueEditId('dr', usedIds),
-          start: startWord.start,
-          end: endWord.end,
-          wordIndices: sorted,
-        };
-
-        set({
-          deletedRanges: [...deletedRanges, newRange],
-          editOperations: [...editOperations, deletedRangeToOperation(newRange)],
-          selectedWordIndices: [],
+      // A correction keeps the original timing slot, speaker, and all word indices.
+      correctWord: (index, text, all = false) => {
+        const { words, segments } = get();
+        const original = words[index]?.word;
+        const replacement = text.replace(/\s+/g, ' ').trim();
+        if (!original || !replacement || replacement.length > 100 || replacement === original.trim()
+          || isClipTimelineMutationBlocked()) return;
+        const nextWords = words.map((word, i) =>
+          i === index || (all && word.word.trim() === original.trim())
+            ? { ...word, word: replacement } : word);
+        const nextSegments = segments.map((segment) => {
+          const first = segment.globalStartIndex;
+          if (!segment.words.some((_, offset) => nextWords[first + offset] !== words[first + offset])) return segment;
+          const updated = segment.words.map((word, offset) => nextWords[first + offset] ?? word);
+          return { ...segment, words: updated, text: updated.map((word) => word.word.trim()).join(' ') };
         });
+        set({ words: nextWords, segments: nextSegments });
         invalidateClipPreparationForTimelineChange();
+      },
+
+      deleteSelectedWords: () => {
+        const { selectedWordIndices, deleteWordIndices } = get();
+        deleteWordIndices(selectedWordIndices);
       },
 
       muteSelectedWords: () => {
@@ -287,24 +307,9 @@ export const useEditorStore = create<EditorState & EditorActions>()(
       },
 
       deleteWordRange: (startIndex, endIndex) => {
-        if (isClipTimelineMutationBlocked()) return;
-        const { words, deletedRanges, editOperations } = get();
-        const indices = [];
-        for (let i = startIndex; i <= endIndex; i++) indices.push(i);
-        const usedIds = collectEditIds(deletedRanges, editOperations);
-
-        const newRange: DeletedRange = {
-          id: createUniqueEditId('dr', usedIds),
-          start: words[startIndex].start,
-          end: words[endIndex].end,
-          wordIndices: indices,
-        };
-
-        set({
-          deletedRanges: [...deletedRanges, newRange],
-          editOperations: [...editOperations, deletedRangeToOperation(newRange)],
-        });
-        invalidateClipPreparationForTimelineChange();
+        if (!Number.isInteger(startIndex) || !Number.isInteger(endIndex) || startIndex < 0
+          || endIndex >= get().words.length || endIndex < startIndex) return;
+        get().deleteWordIndices(Array.from({ length: endIndex - startIndex + 1 }, (_, offset) => startIndex + offset));
       },
 
       deleteWordIndices: (indices) => {
@@ -312,8 +317,9 @@ export const useEditorStore = create<EditorState & EditorActions>()(
         if (indices.length === 0) return;
         if (isClipTimelineMutationBlocked()) return;
 
-        const sorted = [...new Set(indices)]
-          .filter((index) => index >= 0 && index < words.length)
+        const alreadyCut = new Set(deletedRanges.flatMap((range) => range.wordIndices));
+        const sorted = [...new Set(indices)].filter((index) => !alreadyCut.has(index))
+          .filter((index) => Number.isInteger(index) && index >= 0 && index < words.length)
           .sort((a, b) => a - b);
         if (sorted.length === 0) return;
 
@@ -361,7 +367,7 @@ export const useEditorStore = create<EditorState & EditorActions>()(
         ) return;
 
         const sorted = [...new Set(indices)]
-          .filter((index) => index >= 0 && index < words.length)
+          .filter((index) => Number.isInteger(index) && index >= 0 && index < words.length)
           .sort((a, b) => a - b);
         if (sorted.length === 0) return;
 
@@ -579,6 +585,7 @@ export const useEditorStore = create<EditorState & EditorActions>()(
           videoUrl,
           words: data.words || [],
           segments: annotatedSegments,
+          chapters: normalizeChapters(data.chapters),
           deletedRanges: normalizedEdits.deletedRanges,
           editOperations: normalizedEdits.editOperations,
           exportOptions: mergeExportOptions(data.exportOptions),
@@ -591,7 +598,7 @@ export const useEditorStore = create<EditorState & EditorActions>()(
       },
 
       reset: () => {
-        set(initialState);
+        set({ ...initialState, backendUrl: get().backendUrl });
         useEditorStore.temporal.getState().clear();
       },
     }),

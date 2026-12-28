@@ -129,7 +129,10 @@ class BackendSmokeTests(unittest.TestCase):
                 result = export_router.run_export(request)
 
         self.assertEqual(result["status"], "ok")
-        self.assertEqual(result["output_path"], captured["output_path"])
+        self.assertNotEqual(result["output_path"], captured["output_path"])
+        self.assertFalse(Path(captured["output_path"]).exists())
+        self.assertEqual(Path(result["output_path"]).read_text(encoding="utf-8"), "video")
+        Path(result["output_path"]).unlink()
         self.assertTrue(result["output_path"].endswith(".mp4"))
         self.assertIn("scriptcut_exports", result["output_path"])
 

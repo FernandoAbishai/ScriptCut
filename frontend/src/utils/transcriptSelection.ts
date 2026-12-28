@@ -15,7 +15,7 @@ export type WordSelectionBoundary = 'start' | 'end';
 export function normalizeWordSelection(indices: number[], words: Word[]) {
   if (words.length === 0 || indices.length === 0) return [];
   return [...new Set(indices)]
-    .filter((index) => index >= 0 && index < words.length)
+    .filter((index) => Number.isInteger(index) && index >= 0 && index < words.length)
     .sort((a, b) => a - b);
 }
 
