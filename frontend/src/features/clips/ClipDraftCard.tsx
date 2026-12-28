@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 import { Sparkles, Loader2, Check, X, Play, Download, RotateCcw, Plus, Image, Clipboard, ExternalLink } from 'lucide-react';
 import type { CaptionStyle, ClipDraft, ClipDraftStatus, Word } from '../../types/project';
 import type { ClipDraftExportValidation, ClipDraftReadinessScore } from '../../utils/clipDrafts';
@@ -26,6 +26,7 @@ export default function ClipDraftCard({
   isActive,
   exportValidation,
   readinessScore,
+  presetControls,
   onChange,
   onTrim,
   onApprove,
@@ -57,6 +58,7 @@ export default function ClipDraftCard({
   isActive: boolean;
   exportValidation: ClipDraftExportValidation;
   readinessScore: ClipDraftReadinessScore;
+  presetControls?: ReactNode;
   onChange: (patch: Partial<ClipDraft>) => void;
   onTrim: (patch: Pick<Partial<ClipDraft>, 'startTime' | 'endTime'>) => void;
   onApprove: () => void;
@@ -101,15 +103,16 @@ export default function ClipDraftCard({
   const exportWarnings = exportResult?.warnings || draft.exportWarnings || [];
 
   return (
-    <div className={`space-y-2 rounded border p-3 ${isActive ? 'border-editor-accent bg-editor-accent/5' : 'border-transparent bg-editor-surface'}`}>
+    <div className="clip-draft space-y-2" data-status={status}>
       <div className="flex items-start gap-2">
         <input
           value={draft.title}
+          disabled={exportActive}
           aria-label="Clip title"
           onChange={(e) => onChange({ title: e.target.value })}
           className="min-w-0 flex-1 rounded border border-editor-border bg-editor-bg px-2 py-1.5 text-xs font-semibold text-editor-text focus:border-editor-accent focus:outline-none"
         />
-        <ClipStatusBadge status={status} />
+        {status !== 'draft' && <ClipStatusBadge status={status} />}
       </div>
       {publishingCopyOpen && draft.titleSuggestions && draft.titleSuggestions.length > 0 && (
         <div className="space-y-1 rounded bg-editor-bg px-2 py-1.5 text-[10px] text-editor-text-muted">
@@ -131,62 +134,36 @@ export default function ClipDraftCard({
         <span>
           {formatClipTime(draft.startTime)} - {formatClipTime(draft.endTime)}
         </span>
-        <span>{Math.round(draft.endTime - draft.startTime)}s</span>
+        <span>{(draft.endTime - draft.startTime).toFixed(1)}s</span>
       </div>
-      <div className="rounded border border-editor-border bg-editor-bg text-[10px] text-editor-text-muted">
+      <div className="flex gap-2 clip-actions">
         <button
-          type="button"
-          aria-expanded={publishingCopyOpen}
-          aria-controls={`publishing-copy-${draft.id}`}
-          onClick={() => setPublishingCopyOpen((current) => !current)}
-          className="flex w-full items-center justify-between gap-2 px-2 py-1.5 text-left hover:bg-editor-surface"
+          onClick={onPreview}
+          className="flex items-center justify-center gap-1 rounded bg-editor-accent/20 px-2 py-1.5 text-xs text-editor-accent hover:bg-editor-accent/30"
         >
-          <span className="font-medium text-editor-text">Publishing copy — optional</span>
-          <span className={publishingCopyState.ready ? 'text-editor-success' : 'text-editor-text-muted'}>
-            {publishingCopyState.ready ? 'Copy ready' : publishingCopyOpen ? 'Hide' : 'Show'}
-          </span>
+          <Play className="w-3 h-3" /> Preview
         </button>
-        {publishingCopyOpen && (
-          <div id={`publishing-copy-${draft.id}`} className="space-y-2 border-t border-editor-border p-2">
-            <div>
-              {publishingCopyState.ready
-                ? 'Publishing copy is ready, but it is not required to export this clip.'
-                : `Optional fields missing: ${publishingCopyState.missingFields.join(', ')}`}
-            </div>
-            <div className="grid grid-cols-2 gap-2">
-              <button
-                onClick={onGeneratePublishingCopy}
-                disabled={isSuggested || aiBusy || isGeneratingPublishingCopy}
-                className="flex items-center justify-center gap-1 rounded bg-editor-accent/20 px-2 py-1.5 text-xs text-editor-accent hover:bg-editor-accent/30 disabled:opacity-50"
-              >
-                {isGeneratingPublishingCopy ? <Loader2 className="w-3 h-3 animate-spin" /> : <Sparkles className="w-3 h-3" />}
-                {isGeneratingPublishingCopy ? 'Generating copy...' : hasGeneratedPublishingCopy ? 'Refresh publishing copy' : 'Generate publishing copy'}
-              </button>
-              <button
-                onClick={onCopyPublishingCopy}
-                className="flex items-center justify-center gap-1 rounded bg-editor-border px-2 py-1.5 text-xs text-editor-text-muted hover:bg-editor-surface"
-              >
-                <Clipboard className="w-3 h-3" /> Copy details
-              </button>
-            </div>
+        {status === 'draft' ? (
+          <button
+            onClick={onPrepare}
+            disabled={!canPrepare}
+            className="flex items-center justify-center gap-1 rounded bg-editor-success/20 px-2 py-1.5 text-xs text-editor-success hover:bg-editor-success/30 disabled:opacity-50"
+          >
+            <Check className="w-3 h-3" /> Ready for export
+          </button>
+        ) : status === 'packaged' ? (
+          <button
+            onClick={onExport}
+            disabled={!canExport || exportBusy || isExporting || exportActive}
+            className="flex items-center justify-center gap-1 rounded bg-editor-success/20 px-2 py-1.5 text-xs text-editor-success hover:bg-editor-success/30 disabled:opacity-50"
+          >
+            {isExporting || exportActive ? <Loader2 className="w-3 h-3 animate-spin" /> : <Download className="w-3 h-3" />}
+            Export
+          </button>
+        ) : (
+          <div className="flex items-center justify-center rounded bg-editor-border px-2 py-1.5 text-xs text-editor-text-muted">
+            {status === 'failed' ? 'Retry required' : status === 'exported' ? 'Export complete' : 'Export in progress'}
           </div>
-        )}
-      </div>
-      <div className="space-y-1 rounded bg-editor-bg px-2 py-1.5 text-[10px] text-editor-text-muted">
-        <div className="flex items-center justify-between gap-2">
-          <span>Readiness</span>
-          <span className={readinessScore.score >= 85 ? 'text-editor-success' : readinessScore.score >= 65 ? 'text-editor-accent' : 'text-editor-warning'}>
-            {readinessScore.label} · {readinessScore.score}%
-          </span>
-        </div>
-        <div className="h-1 overflow-hidden rounded bg-editor-border">
-          <div
-            className={`h-full ${readinessScore.score >= 85 ? 'bg-editor-success' : readinessScore.score >= 65 ? 'bg-editor-accent' : 'bg-editor-warning'}`}
-            style={{ width: `${Math.max(4, readinessScore.score)}%` }}
-          />
-        </div>
-        {readinessScore.reasons.length > 0 && (
-          <div className="truncate text-editor-text-muted">{readinessScore.reasons[0]}</div>
         )}
       </div>
       {draft.exportPath && (
@@ -265,27 +242,7 @@ export default function ClipDraftCard({
           ))}
         </div>
       )}
-      {(draft.source || draft.speaker) && (
-        <div className="flex flex-wrap items-center gap-1 text-[10px]">
-          {draft.source && (
-            <span className="rounded bg-editor-accent/10 px-1.5 py-0.5 text-editor-accent">
-              {draft.source === 'speaker-turn'
-                ? 'Speaker turn'
-                : draft.source === 'transcript-selection'
-                  ? 'Transcript clip'
-                  : draft.source === 'ai-director'
-                    ? 'AI Director'
-                  : 'AI clip'}
-            </span>
-          )}
-          {draft.speaker && (
-            <span className="rounded bg-editor-border px-1.5 py-0.5 text-editor-text-muted">
-              {draft.speaker}
-            </span>
-          )}
-        </div>
-      )}
-      <div className="grid grid-cols-2 gap-2">
+      <div className="grid grid-cols-3 gap-2">
         <NumberField
           label="In"
           value={draft.startTime}
@@ -296,8 +253,6 @@ export default function ClipDraftCard({
           value={draft.endTime}
           onChange={(endTime) => onTrim({ endTime: Math.max(draft.startTime + 0.25, endTime) })}
         />
-      </div>
-      <div className="grid grid-cols-1 gap-2">
         <MiniSelect
           label="Frame"
           value={draft.aspectRatio}
@@ -314,12 +269,6 @@ export default function ClipDraftCard({
           ]}
         />
       </div>
-      {draft.aspectRatio !== 'source' && (
-        <ClipReframeControls
-          value={draft.reframe}
-          onChange={(reframe) => onChange({ reframe })}
-        />
-      )}
       <div className="grid grid-cols-2 gap-2">
         <MiniSelect
           label="Captions"
@@ -336,9 +285,10 @@ export default function ClipDraftCard({
             { value: 'sidecar', label: 'SRT' },
           ]}
         />
+        {draft.captions === 'burn-in' && (
         <MiniSelect
           label="Style"
-          value={draft.captionStyle?.preset || 'creator'}
+          value={draft.captionStyle?.preset || (draft.captionStyle ? 'custom' : 'creator')}
           onChange={(preset) =>
             onChange({
               captions: draft.captions === 'none' ? 'burn-in' : draft.captions,
@@ -349,15 +299,27 @@ export default function ClipDraftCard({
             { value: 'clean', label: 'Clean' },
             { value: 'creator', label: 'Creator' },
             { value: 'karaoke', label: 'Karaoke' },
+            ...(draft.captionStyle && !draft.captionStyle.preset ? [{ value: 'custom', label: 'Custom' }] : []),
           ]}
         />
+        )}
       </div>
-      {(draft.captions || 'none') === 'burn-in' && (
-        <ClipCaptionStyleControls
-          value={draft.captionStyle || CLIP_CAPTION_PRESETS.creator}
-          onChange={(captionStyle) => onChange({ captionStyle })}
-        />
+      {draft.aspectRatio !== 'source' && (
+        <details className="clip-disclosure">
+          <summary>Adjust crop</summary>
+          <ClipReframeControls value={draft.reframe} onChange={(reframe) => onChange({ reframe })} />
+        </details>
       )}
+      {(draft.captions || 'none') === 'burn-in' && (
+        <details className="clip-disclosure">
+          <summary>Customize captions</summary>
+          <ClipCaptionStyleControls
+            value={draft.captionStyle || CLIP_CAPTION_PRESETS.creator}
+            onChange={(captionStyle) => onChange({ captionStyle })}
+          />
+        </details>
+      )}
+      {presetControls}
       <div className="rounded border border-editor-border bg-editor-bg text-[11px] text-editor-text-muted">
         <button
           type="button"
@@ -410,7 +372,74 @@ export default function ClipDraftCard({
           </div>
         )}
       </div>
-      <p className="text-[11px] leading-snug text-editor-text-muted">{draft.reason}</p>
+      <div className="rounded border border-editor-border bg-editor-bg text-[10px] text-editor-text-muted">
+        <button
+          type="button"
+          aria-expanded={publishingCopyOpen}
+          aria-controls={`publishing-copy-${draft.id}`}
+          onClick={() => setPublishingCopyOpen((current) => !current)}
+          className="flex w-full items-center justify-between gap-2 px-2 py-1.5 text-left hover:bg-editor-surface"
+        >
+          <span className="font-medium text-editor-text">Publishing copy — optional</span>
+          <span className={publishingCopyState.ready ? 'text-editor-success' : 'text-editor-text-muted'}>
+            {publishingCopyState.ready ? 'Copy ready' : publishingCopyOpen ? 'Hide' : 'Show'}
+          </span>
+        </button>
+        {publishingCopyOpen && (
+          <div id={`publishing-copy-${draft.id}`} className="space-y-2 border-t border-editor-border p-2">
+            <div>
+              {publishingCopyState.ready
+                ? 'Publishing copy is ready, but it is not required to export this clip.'
+                : `Optional fields missing: ${publishingCopyState.missingFields.join(', ')}`}
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                onClick={onGeneratePublishingCopy}
+                disabled={isSuggested || aiBusy || isGeneratingPublishingCopy}
+                className="flex items-center justify-center gap-1 rounded bg-editor-accent/20 px-2 py-1.5 text-xs text-editor-accent hover:bg-editor-accent/30 disabled:opacity-50"
+              >
+                {isGeneratingPublishingCopy ? <Loader2 className="w-3 h-3 animate-spin" /> : <Sparkles className="w-3 h-3" />}
+                {isGeneratingPublishingCopy ? 'Generating copy...' : hasGeneratedPublishingCopy ? 'Refresh publishing copy' : 'Generate publishing copy'}
+              </button>
+              <button
+                onClick={onCopyPublishingCopy}
+                className="flex items-center justify-center gap-1 rounded bg-editor-border px-2 py-1.5 text-xs text-editor-text-muted hover:bg-editor-surface"
+              >
+                <Clipboard className="w-3 h-3" /> Copy details
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
+      <details className="clip-disclosure">
+        <summary>Clip notes</summary>
+        <div className="space-y-2">
+          {(draft.source || draft.speaker) && (
+            <div className="flex flex-wrap items-center gap-1 text-[10px]">
+              {draft.source && (
+                <span className="rounded bg-editor-accent/10 px-1.5 py-0.5 text-editor-accent">
+                  {draft.source === 'speaker-turn'
+                    ? 'Speaker turn'
+                    : draft.source === 'transcript-selection'
+                      ? 'Transcript clip'
+                      : draft.source === 'ai-director'
+                        ? 'AI Director'
+                      : draft.source === 'local' ? 'On device'
+                      : draft.source === 'chapter' ? 'Chapter'
+                      : 'AI clip'}
+                </span>
+              )}
+              {draft.speaker && (
+                <span className="rounded bg-editor-border px-1.5 py-0.5 text-editor-text-muted">
+                  {draft.speaker}
+                </span>
+              )}
+            </div>
+          )}
+          <p>{draft.reason}</p>
+          {readinessScore.reasons.map((reason) => <p key={reason}>{reason}</p>)}
+        </div>
+      </details>
       {(isExporting || exportRetryable) && exportJob && (
         <div className="space-y-1 rounded bg-editor-bg px-2 py-1.5 text-[11px] text-editor-text-muted">
           <div className="flex justify-between gap-2">
@@ -591,38 +620,11 @@ export default function ClipDraftCard({
         ) : (
           <button
             onClick={onDuplicate}
+            disabled={exportBusy}
             className="flex items-center justify-center gap-1 rounded bg-editor-border px-2 py-1.5 text-xs text-editor-text-muted hover:bg-editor-bg"
           >
             <Plus className="w-3 h-3" /> Duplicate
           </button>
-        )}
-        <button
-          onClick={onPreview}
-          className="flex items-center justify-center gap-1 rounded bg-editor-accent/20 px-2 py-1.5 text-xs text-editor-accent hover:bg-editor-accent/30"
-        >
-          <Play className="w-3 h-3" /> Preview
-        </button>
-        {status === 'draft' ? (
-          <button
-            onClick={onPrepare}
-            disabled={!canPrepare}
-            className="flex items-center justify-center gap-1 rounded bg-editor-success/20 px-2 py-1.5 text-xs text-editor-success hover:bg-editor-success/30 disabled:opacity-50"
-          >
-            <Check className="w-3 h-3" /> Ready for export
-          </button>
-        ) : status === 'packaged' ? (
-          <button
-            onClick={onExport}
-            disabled={!canExport || exportBusy || isExporting || exportActive}
-            className="flex items-center justify-center gap-1 rounded bg-editor-success/20 px-2 py-1.5 text-xs text-editor-success hover:bg-editor-success/30 disabled:opacity-50"
-          >
-            {isExporting || exportActive ? <Loader2 className="w-3 h-3 animate-spin" /> : <Download className="w-3 h-3" />}
-            Export
-          </button>
-        ) : (
-          <div className="flex items-center justify-center rounded bg-editor-border px-2 py-1.5 text-xs text-editor-text-muted">
-            {status === 'failed' ? 'Retry required' : status === 'exported' ? 'Export complete' : 'Export in progress'}
-          </div>
         )}
         {exportActive ? (
           <button
@@ -643,6 +645,7 @@ export default function ClipDraftCard({
         ) : (
           <button
             onClick={onRemove}
+            disabled={exportBusy}
             className="flex items-center justify-center gap-1 rounded bg-editor-border px-2 py-1.5 text-xs text-editor-text-muted hover:bg-editor-bg"
           >
             <X className="w-3 h-3" /> {isSuggested ? 'Reject' : 'Remove'}
@@ -1001,17 +1004,30 @@ function NumberField({
   value: number;
   onChange: (value: number) => void;
 }) {
+  const [input, setInput] = useState<string | null>(null);
+  const cancel = useRef(false);
+  const displayed = Number(value.toFixed(3));
   return (
     <label className="space-y-1">
       <span className="text-[10px] text-editor-text-muted">{label}</span>
       <input
         type="number"
         min="0"
-        step="0.1"
-        value={Number(value.toFixed(1))}
-        onChange={(e) => {
-          const next = Number(e.target.value);
-          if (Number.isFinite(next)) onChange(next);
+        step="0.001"
+        value={input ?? displayed}
+        onChange={(event) => setInput(event.currentTarget.value)}
+        onBlur={(event) => {
+          const next = event.currentTarget.valueAsNumber;
+          if (!cancel.current && input !== null && Number.isFinite(next) && next !== displayed) onChange(next);
+          cancel.current = false;
+          setInput(null);
+        }}
+        onKeyDown={(event) => {
+          if (event.key !== 'Enter' && event.key !== 'Escape') return;
+          event.preventDefault();
+          event.stopPropagation();
+          cancel.current = event.key === 'Escape';
+          event.currentTarget.blur();
         }}
         className="w-full rounded border border-editor-border bg-editor-bg px-2 py-1 text-xs text-editor-text focus:border-editor-accent focus:outline-none"
       />

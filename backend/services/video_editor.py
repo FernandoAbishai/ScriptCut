@@ -3,16 +3,16 @@ FFmpeg-based video cutting engine.
 Uses stream copy for fast, lossless cuts and falls back to re-encode when needed.
 """
 
-import logging
-import subprocess
-import tempfile
-import os
 import json
+import logging
 import re
+import subprocess
+from fractions import Fraction
+from functools import lru_cache
 from pathlib import Path
 from typing import List
-from functools import lru_cache
 
+from utils.ffmpeg import encoded_audio_args
 from utils.ffmpeg import find_ffmpeg as _find_ffmpeg
 from utils.ffmpeg import find_ffprobe as _find_ffprobe
 
@@ -33,26 +33,25 @@ def supports_ass_subtitles() -> bool:
         return False
 
     return any(
-        re.match(r"^\s*[.A-Z]{2}\s+ass\s", line)
+        re.match(r"^\s*[.A-Z]{2,3}\s+ass\s+V->V\b", line)
         for line in (result.stdout or "").splitlines()
     )
 
 
-def _has_audio_stream(input_path: str) -> bool:
-    cmd = [
-        _find_ffprobe(),
-        "-v", "quiet",
-        "-print_format", "json",
-        "-show_streams",
-        str(input_path),
-    ]
+def _media_tracks(input_path: str) -> tuple[bool, bool]:
+    """Return video/audio presence. An embedded album cover is not a video track."""
+    cmd = [_find_ffprobe(), "-v", "error", "-of", "json", "-show_streams", input_path]
     try:
-        result = subprocess.run(cmd, capture_output=True, text=True, check=True)
-        data = json.loads(result.stdout or "{}")
-    except Exception as e:
-        logger.warning(f"Could not inspect audio streams for {input_path}: {e}")
-        return True
-    return any(stream.get("codec_type") == "audio" for stream in data.get("streams", []))
+        result = subprocess.run(cmd, capture_output=True, text=True, check=True, timeout=30)
+        streams = json.loads(result.stdout).get("streams", [])
+    except (OSError, subprocess.SubprocessError, ValueError) as exc:
+        raise ValueError("Could not read the source media tracks.") from exc
+    has_video = any(s.get("codec_type") == "video" and not s.get("disposition", {}).get("attached_pic")
+                    for s in streams)
+    has_audio = any(s.get("codec_type") == "audio" for s in streams)
+    if not (has_video or has_audio):
+        raise ValueError("The source has no playable audio or video track.")
+    return has_video, has_audio
 
 
 def _container_args(format_hint: str) -> list[str]:
@@ -66,8 +65,7 @@ def export_stream_copy(
     progress_callback=None,
 ) -> str:
     """
-    Export video using FFmpeg concat demuxer with stream copy.
-    ~100x faster than re-encoding. No quality loss.
+    Remux compatible video, with a re-encoding fallback for edits and audio sources.
 
     Args:
         input_path: source video file
@@ -84,56 +82,70 @@ def export_stream_copy(
     if not keep_segments:
         raise ValueError("No segments to export")
 
-    temp_dir = tempfile.mkdtemp(prefix="scriptcut_export_")
-
-    try:
-        segment_files = []
-        for i, seg in enumerate(keep_segments):
-            _check_canceled(progress_callback)
-            seg_file = os.path.join(temp_dir, f"seg_{i:04d}.ts")
-            cmd = [
-                ffmpeg, "-y",
-                "-ss", str(seg["start"]),
-                "-to", str(seg["end"]),
-                "-i", input_path,
-                "-c", "copy",
-                "-avoid_negative_ts", "make_zero",
-                "-f", "mpegts",
-                seg_file,
-            ]
-            logger.info(f"Extracting segment {i}: {seg['start']:.2f}s - {seg['end']:.2f}s")
-            result = _run_ffmpeg(cmd, progress_callback)
-            if result.returncode != 0:
-                logger.warning(f"Stream copy segment {i} failed, will try re-encode: {result.stderr[-200:]}")
-                return export_reencode(input_path, output_path, keep_segments, progress_callback=progress_callback)
-            segment_files.append(seg_file)
-
-        concat_str = "|".join(segment_files)
+    # Remux an untrimmed source directly. A transport-stream intermediate can
+    # shift AAC timestamps, lose metadata or produce unusable audio-only files.
+    format_hint = Path(output_path).suffix.lower().lstrip(".")
+    has_video, _ = _media_tracks(input_path)
+    if has_video and len(keep_segments) == 1 and keep_segments[0]["start"] == 0:
         cmd = [
-            ffmpeg, "-y",
-            "-i", f"concat:{concat_str}",
-            "-c", "copy",
-            *_container_args(Path(output_path).suffix.lower().lstrip(".")),
-            output_path,
+            ffmpeg, "-y", "-i", input_path, "-t", str(keep_segments[0]["end"]),
+            "-map", "0:V:0", "-map", "0:a:0?", "-map_chapters", "-1",
+            "-c", "copy", *_container_args(format_hint), output_path,
         ]
-        logger.info(f"Concatenating {len(segment_files)} segments -> {output_path}")
         result = _run_ffmpeg(cmd, progress_callback)
-        if result.returncode != 0:
-            logger.warning(f"Concat failed, falling back to re-encode: {result.stderr[-200:]}")
-            return export_reencode(input_path, output_path, keep_segments, progress_callback=progress_callback)
+        if result.returncode == 0:
+            return output_path
+        logger.warning("Stream copy failed. Re-encoding the source: %s", result.stderr[-200:])
+    return export_reencode(input_path, output_path, keep_segments, format_hint=format_hint,
+                           progress_callback=progress_callback)
 
-        return output_path
 
-    finally:
-        for f in os.listdir(temp_dir):
-            try:
-                os.remove(os.path.join(temp_dir, f))
-            except OSError:
-                pass
-        try:
-            os.rmdir(temp_dir)
-        except OSError:
-            pass
+def _audio_edit_graph(segments: list[dict], muted_ranges: list[dict]) -> str:
+    trims = "".join(_build_audio_trim_filter(index, segment, muted_ranges)
+                    for index, segment in enumerate(segments))
+    inputs = "".join(f"[a{i}]" for i in range(len(segments)))
+    return f"{trims}{inputs}concat=n={len(segments)}:v=0:a=1[edited]"
+
+
+def export_wav(input_path: str, output_path: str, segments: list[dict],
+               muted_ranges: list[dict], progress_callback=None) -> str:
+    if not _media_tracks(input_path)[1]:
+        raise ValueError("This recording has no audio track to export.")
+    graph = _audio_edit_graph(segments, muted_ranges)
+    cmd = [
+        _find_ffmpeg(), "-y", "-i", input_path, "-filter_complex", graph, "-map", "[edited]",
+        "-map_metadata", "-1", "-map_chapters", "-1", "-ar", "48000", "-c:a", "pcm_s16le",
+        "-rf64", "auto", output_path,
+    ]
+    result = _run_ffmpeg(cmd, progress_callback)
+    if result.returncode != 0:
+        raise RuntimeError(f"WAV export failed: {result.stderr[-300:]}")
+    return output_path
+
+
+def _voice_frame(resolution: str, aspect_ratio: str) -> str:
+    """Draw a centered speech waveform at 25 fps using the edited audio.
+
+    The visual branch receives 960 mono samples per frame. Keep the mix on its
+    own branch so the visualization cannot change its channels or sample rate.
+    """
+    side = {"720p": 720, "1080p": 1080, "4k": 2160}.get(resolution, 1080)
+    width, height, bars = {
+        "vertical": (side, side * 16 // 9, 96),
+        "square": (side, side, 120),
+    }.get(aspect_ratio, (side * 16 // 9, side, 192))
+    step = max(4, round(width * 0.8 / bars))
+    wave_width = bars * step
+    wave_height = round(side * 0.46)
+    return (
+        "[edited]asplit=2[outa][voice];"
+        "[voice]aresample=24000,aformat=channel_layouts=mono,"
+        f"showwaves=s={bars}x200:mode=cline:n={960 // bars}:scale=sqrt:draw=full:colors=0x89e5d1,"
+        r"format=rgb24,lutrgb=r=max(val\,20):g=max(val\,22):b=max(val\,34),"
+        f"scale={wave_width}:{wave_height}:flags=neighbor,"
+        f"drawgrid=w={step}:h=0:t={max(1, step // 3)}:color=0x141622,"
+        f"pad={width}:{height}:(ow-iw)/2:(oh-ih)/2:color=0x141622,setsar=1,setpts=PTS-STARTPTS,format=yuv420p[outv]"
+    )
 
 
 def export_reencode(
@@ -147,75 +159,8 @@ def export_reencode(
     muted_ranges: List[dict] | None = None,
     progress_callback=None,
 ) -> str:
-    """
-    Export video with full re-encode. Slower but supports resolution changes,
-    format conversion, and avoids stream-copy edge cases.
-    """
-    ffmpeg = _find_ffmpeg()
-    input_path = str(Path(input_path).resolve())
-    output_path = str(Path(output_path).resolve())
-
-    if not keep_segments:
-        raise ValueError("No segments to export")
-
-    muted_ranges = muted_ranges or []
-    has_audio = _has_audio_stream(input_path)
-    filter_parts = []
-    for i, seg in enumerate(keep_segments):
-        audio_label = _build_audio_trim_filter(i, seg, muted_ranges) if has_audio else ""
-        filter_parts.append(
-            f"[0:v]trim=start={seg['start']}:end={seg['end']},setpts=PTS-STARTPTS[v{i}];"
-            f"{audio_label}"
-        )
-
-    n = len(keep_segments)
-    if has_audio:
-        concat_inputs = "".join(f"[v{i}][a{i}]" for i in range(n))
-        filter_parts.append(f"{concat_inputs}concat=n={n}:v=1:a=1[outv][outa]")
-    else:
-        concat_inputs = "".join(f"[v{i}]" for i in range(n))
-        filter_parts.append(f"{concat_inputs}concat=n={n}:v=1:a=0[outv]")
-
-    filter_complex = "".join(filter_parts)
-
-    video_filter = _build_video_filter(resolution, aspect_ratio, reframe)
-    if video_filter:
-        filter_complex += f";[outv]{video_filter}[outv_scaled]"
-        video_map = "[outv_scaled]"
-    else:
-        video_map = "[outv]"
-
-    codec_args = ["-c:v", "libx264", "-preset", "medium", "-crf", "18", "-c:a", "aac", "-b:a", "192k"]
-    if format_hint == "webm":
-        codec_args = ["-c:v", "libvpx-vp9", "-crf", "30", "-b:v", "0", "-c:a", "libopus"]
-
-    cmd = [
-        ffmpeg, "-y",
-        "-i", input_path,
-        "-filter_complex", filter_complex,
-        "-map", video_map,
-        *codec_args,
-        *_container_args(format_hint),
-        output_path,
-    ]
-    if has_audio:
-        cmd = [
-            ffmpeg, "-y",
-            "-i", input_path,
-            "-filter_complex", filter_complex,
-            "-map", video_map,
-            "-map", "[outa]",
-            *codec_args,
-            *_container_args(format_hint),
-            output_path,
-        ]
-
-    logger.info(f"Re-encoding {n} segments -> {output_path} ({resolution}, {aspect_ratio})")
-    result = _run_ffmpeg(cmd, progress_callback)
-    if result.returncode != 0:
-        raise RuntimeError(f"FFmpeg re-encode failed: {result.stderr[-500:]}")
-
-    return output_path
+    return _encode_edit(input_path, output_path, keep_segments, resolution, format_hint,
+                        aspect_ratio, reframe, muted_ranges, progress_callback)
 
 
 def export_reencode_with_subs(
@@ -230,85 +175,58 @@ def export_reencode_with_subs(
     muted_ranges: List[dict] | None = None,
     progress_callback=None,
 ) -> str:
-    """
-    Export video with re-encode and burn-in subtitles (ASS format).
-    Applies trim+concat first, then overlays the subtitle file.
-    """
-    ffmpeg = _find_ffmpeg()
-    input_path = str(Path(input_path).resolve())
-    output_path = str(Path(output_path).resolve())
-    subtitle_path = str(Path(subtitle_path).resolve())
+    return _encode_edit(input_path, output_path, keep_segments, resolution, format_hint,
+                        aspect_ratio, reframe, muted_ranges, progress_callback, subtitle_path)
 
+
+def _encode_edit(input_path, output_path, keep_segments, resolution, format_hint, aspect_ratio,
+                 reframe, muted_ranges, progress_callback, subtitle_path=None) -> str:
     if not keep_segments:
         raise ValueError("No segments to export")
-
+    input_path = str(Path(input_path).resolve())
+    output_path = str(Path(output_path).resolve())
     muted_ranges = muted_ranges or []
-    has_audio = _has_audio_stream(input_path)
-    filter_parts = []
-    for i, seg in enumerate(keep_segments):
-        audio_label = _build_audio_trim_filter(i, seg, muted_ranges) if has_audio else ""
-        filter_parts.append(
-            f"[0:v]trim=start={seg['start']}:end={seg['end']},setpts=PTS-STARTPTS[v{i}];"
-            f"{audio_label}"
-        )
-
-    n = len(keep_segments)
-    if has_audio:
-        concat_inputs = "".join(f"[v{i}][a{i}]" for i in range(n))
-        filter_parts.append(f"{concat_inputs}concat=n={n}:v=1:a=1[outv][outa]")
+    has_video, has_audio = _media_tracks(input_path)
+    filters = []
+    if not has_video:
+        graph = _audio_edit_graph(keep_segments, muted_ranges) + ";" + _voice_frame(resolution, aspect_ratio)
     else:
-        concat_inputs = "".join(f"[v{i}]" for i in range(n))
-        filter_parts.append(f"{concat_inputs}concat=n={n}:v=1:a=0[outv]")
+        parts = []
+        labels = []
+        for i, seg in enumerate(keep_segments):
+            parts.append(f"[0:V:0]trim=start={seg['start']}:end={seg['end']},setpts=PTS-STARTPTS[v{i}];")
+            if has_audio:
+                parts.append(_build_audio_trim_filter(i, seg, muted_ranges))
+            labels.append(f"[v{i}][a{i}]" if has_audio else f"[v{i}]")
+        graph = "".join(parts + labels) + f"concat=n={len(keep_segments)}:v=1:a={int(has_audio)}[outv]"
+        if has_audio:
+            graph += "[outa]"
+        transform = _build_video_filter(resolution, aspect_ratio, reframe)
+        if transform:
+            filters.append(transform)
 
-    filter_complex = "".join(filter_parts)
+    if subtitle_path:
+        escaped = (str(Path(subtitle_path).resolve()).replace("\\", "/")
+                   .replace(":", "\\:").replace("'", "\\'").replace(",", "\\,"))
+        filters.append(f"ass=filename='{escaped}'")
 
-    # Use the explicit filename option. Recent FFmpeg builds reject the
-    # positional ass=/path form, especially with macOS temporary paths.
-    escaped_sub = (
-        subtitle_path.replace("\\", "/")
-        .replace(":", "\\:")
-        .replace("'", "\\'")
-        .replace(",", "\\,")
-    )
-    subtitle_filter = f"ass=filename='{escaped_sub}'"
-
-    video_filter = _build_video_filter(resolution, aspect_ratio, reframe)
-    if video_filter:
-        filter_complex += f";[outv]{video_filter},{subtitle_filter}[outv_final]"
-    else:
-        filter_complex += f";[outv]{subtitle_filter}[outv_final]"
-    video_map = "[outv_final]"
-
-    codec_args = ["-c:v", "libx264", "-preset", "medium", "-crf", "18", "-c:a", "aac", "-b:a", "192k"]
+    video_map = "[outv]"
+    if filters:
+        graph += ";[outv]" + ",".join(filters) + "[final]"
+        video_map = "[final]"
+    codec_args = ["-c:v", "libx264", "-preset", "medium", "-crf", "18"]
     if format_hint == "webm":
-        codec_args = ["-c:v", "libvpx-vp9", "-crf", "30", "-b:v", "0", "-c:a", "libopus"]
-
+        codec_args = ["-c:v", "libvpx-vp9", "-crf", "30", "-b:v", "0"]
     cmd = [
-        ffmpeg, "-y",
-        "-i", input_path,
-        "-filter_complex", filter_complex,
-        "-map", video_map,
-        *codec_args,
-        *_container_args(format_hint),
-        output_path,
+        _find_ffmpeg(), "-y", "-i", input_path, "-map_chapters", "-1",
+        "-filter_complex", graph, "-map", video_map, *(["-map", "[outa]"] if has_audio else []),
+        *codec_args, *(encoded_audio_args(format_hint) if has_audio else []),
+        "-pix_fmt", "yuv420p", *_container_args(format_hint), output_path,
     ]
-    if has_audio:
-        cmd = [
-            ffmpeg, "-y",
-            "-i", input_path,
-            "-filter_complex", filter_complex,
-            "-map", video_map,
-            "-map", "[outa]",
-            *codec_args,
-            *_container_args(format_hint),
-            output_path,
-        ]
-
-    logger.info(f"Re-encoding {n} segments with subtitles -> {output_path} ({resolution}, {aspect_ratio})")
+    logger.info("Re-encoding %d segments (%s, %s)", len(keep_segments), resolution, aspect_ratio)
     result = _run_ffmpeg(cmd, progress_callback)
     if result.returncode != 0:
-        raise RuntimeError(f"FFmpeg re-encode with subs failed: {result.stderr[-500:]}")
-
+        raise RuntimeError(f"FFmpeg re-encode failed: {result.stderr[-500:]}")
     return output_path
 
 
@@ -402,27 +320,29 @@ def _check_canceled(progress_callback=None) -> None:
 
 
 def _run_ffmpeg(cmd: list[str], progress_callback=None) -> subprocess.CompletedProcess[str]:
-    process = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
-
-    while process.poll() is None:
+    # FFmpeg can fill a pipe with progress diagnostics during long renders.
+    # Drain both streams while polling, including when cancellation races exit.
+    quiet_cmd = [cmd[0], "-nostdin", "-hide_banner", "-loglevel", "error", "-nostats", *cmd[1:]]
+    with subprocess.Popen(quiet_cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                          text=True, errors="replace") as process:
         try:
-            _check_canceled(progress_callback)
-        except Exception:
-            process.terminate()
+            while True:
+                _check_canceled(progress_callback)
+                try:
+                    stdout, stderr = process.communicate(timeout=0.25)
+                    break
+                except subprocess.TimeoutExpired:
+                    continue
+        except BaseException:
+            if process.poll() is None:
+                process.terminate()
             try:
-                process.wait(timeout=3)
+                process.communicate(timeout=3)
             except subprocess.TimeoutExpired:
                 process.kill()
-                process.wait()
+                process.communicate()
             raise
-
-        try:
-            process.wait(timeout=0.25)
-        except subprocess.TimeoutExpired:
-            continue
-
-    stdout, stderr = process.communicate()
-    return subprocess.CompletedProcess(cmd, process.returncode, stdout, stderr)
+        return subprocess.CompletedProcess(cmd, process.returncode, stdout, stderr)
 
 
 def get_video_info(input_path: str) -> dict:
@@ -449,7 +369,7 @@ def get_video_info(input_path: str) -> dict:
             "width": int(video_stream.get("width", 0)),
             "height": int(video_stream.get("height", 0)),
             "codec": video_stream.get("codec_name", ""),
-            "fps": eval(video_stream.get("r_frame_rate", "0/1")) if "/" in video_stream.get("r_frame_rate", "") else 0,
+            "fps": float(Fraction(rate)) if (rate := video_stream.get("r_frame_rate")) and not rate.endswith("/0") else 0,
         }
     except Exception as e:
         logger.error(f"Failed to get video info: {e}")

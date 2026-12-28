@@ -5,7 +5,8 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { preparePublicRelease } = require('./prepare-public-release');
-const { validateAlphaReleaseTag } = require('./release-identity');
+const { readProductVersion, validateAlphaReleaseTag } = require('./release-identity');
+const productVersion = readProductVersion();
 const { validateManifest, validateNotes } = require('./check-public-release');
 const { validateWorkflowText } = require('./check-release-workflow');
 
@@ -37,11 +38,11 @@ function writeFixture(rootDir) {
   const outputDir = path.join(rootDir, 'public');
   fs.mkdirSync(candidateDir, { recursive: true });
   const content = Buffer.from('ScriptCut public release fixture\n');
-  const filename = 'ScriptCut-0.1.0-arm64.dmg';
+  const filename = `ScriptCut-${productVersion}-arm64.dmg`;
   fs.writeFileSync(path.join(candidateDir, filename), content);
   fs.writeFileSync(path.join(candidateDir, 'release-manifest.json'), `${JSON.stringify({
     schema: 'scriptcut.release.v1',
-    version: '0.1.0',
+    version: productVersion,
     signed: false,
     notarized: false,
     artifact: { filename, bytes: content.length, sha256: sha256(content) },
@@ -70,19 +71,22 @@ function writeFixture(rootDir) {
 }
 
 async function main() {
-  const invalidTags = ['v0.1.0', '0.1.0-alpha.3', 'v0.2.0-alpha.1', 'v0.1.0-beta.1', 'v0.1.0-alpha.0', 'v0.1.0-alpha.-1'];
-  invalidTags.forEach((tag) => expectFailure(() => validateAlphaReleaseTag(tag, '0.1.0', ['v0.1.0-alpha.1', 'v0.1.0-alpha.2']), tag));
-  expectFailure(() => validateAlphaReleaseTag('v0.1.0-alpha.2', '0.1.0', ['v0.1.0-alpha.1', 'v0.1.0-alpha.2']), 'existing tag');
-  expectFailure(() => validateAlphaReleaseTag('v0.1.0-alpha.1', '0.1.0', ['v0.1.0-alpha.1', 'v0.1.0-alpha.2']), 'older alpha');
-  expectFailure(() => validateAlphaReleaseTag('v0.1.0-alpha.2', '0.1.0', ['v0.1.0-alpha.1', 'v0.1.0-alpha.2']), 'equal alpha');
-  assert(validateAlphaReleaseTag('v0.1.0-alpha.3', '0.1.0', ['v0.1.0-alpha.1', 'v0.1.0-alpha.2']).suffix === 3, 'valid next alpha was rejected');
+  const alpha = (n) => 'v' + productVersion + '-alpha.' + n;
+  const prior = [alpha(1), alpha(2)];
+  const invalidTags = ['v' + productVersion, alpha(3).slice(1), 'v0.2.0-alpha.1', 'v' + productVersion + '-beta.1', alpha(0), alpha(-1)];
+  invalidTags.forEach((tag) => expectFailure(() => validateAlphaReleaseTag(tag, productVersion, prior), tag));
+  expectFailure(() => validateAlphaReleaseTag(alpha(2), productVersion, prior), 'existing tag');
+  expectFailure(() => validateAlphaReleaseTag(alpha(1), productVersion, [alpha(2)]), 'older alpha');
+  expectFailure(() => validateAlphaReleaseTag(alpha(2), productVersion, [alpha(2)]), 'equal alpha');
+  assert(validateAlphaReleaseTag(alpha(3), productVersion, prior).suffix === 3, 'valid next alpha was rejected');
+  assert(validateAlphaReleaseTag(alpha(1), productVersion, ['v0.1.0-alpha.7']).suffix === 1, 'an earlier product line blocked a new major');
 
   const fixtureRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'scriptcut-public-release-'));
   try {
     const fixture = writeFixture(fixtureRoot);
     const result = await preparePublicRelease({
-      tag: 'v0.1.0-alpha.3',
-      existingTags: ['v0.1.0-alpha.1', 'v0.1.0-alpha.2'],
+      tag: alpha(1),
+      existingTags: ['v0.1.0-alpha.7'],
       candidateDir: fixture.candidateDir,
       outputDir: fixture.outputDir,
       commit: 'a'.repeat(40),
@@ -97,14 +101,14 @@ async function main() {
     validateNotes(notes);
     assert(/--signer-workflow[\s\S]*--source-digest/.test(notes), 'generated RELEASE_NOTES omit constrained attestation verification');
     assert(!/--signer-repo/.test(notes), 'generated RELEASE_NOTES contain deprecated signer-repo constraint');
-    assert(manifest.artifact.filename === 'ScriptCut-v0.1.0-alpha.3-arm64.dmg', 'public DMG naming convention is wrong');
+    assert(manifest.artifact.filename === `ScriptCut-v${productVersion}-alpha.1-arm64.dmg`, 'public DMG naming convention is wrong');
     assert(fs.existsSync(path.join(fixture.outputDir, manifest.artifact.filename)), 'public DMG was not staged');
     assert(fs.readFileSync(path.join(fixture.outputDir, 'SHA256SUMS.txt'), 'utf8').includes(manifest.artifact.filename), 'public checksum filename is wrong');
     const publicDmgPath = path.join(fixture.outputDir, manifest.artifact.filename);
     const beforePreserveHash = sha256(fs.readFileSync(publicDmgPath));
     await preparePublicRelease({
-      tag: 'v0.1.0-alpha.3',
-      existingTags: ['v0.1.0-alpha.1', 'v0.1.0-alpha.2'],
+      tag: alpha(1),
+      existingTags: ['v0.1.0-alpha.7'],
       candidateDir: fixture.candidateDir,
       outputDir: fixture.outputDir,
       preserveOutput: true,
@@ -131,7 +135,7 @@ async function main() {
   const checklistStart = releaseGuide.indexOf('## Release Checklist');
   assert(identityStart >= 0 && checklistStart > identityStart, 'RELEASE guide identity section is missing');
   const releaseIdentity = releaseGuide.slice(identityStart, checklistStart);
-  assert(/current product version is `0\.1\.0`/.test(releaseIdentity), 'RELEASE guide product version contract is missing');
+  assert(releaseIdentity.includes('current product version is `' + productVersion + '`'), 'RELEASE guide product version contract is missing');
   assert(/supported public release channel is alpha only/.test(releaseIdentity), 'RELEASE guide public channel contract is missing');
   assert(/official GitHub Releases feed.*published release state/i.test(releaseIdentity), 'RELEASE guide lacks live release-state authority');
   assert(!/\bv\d+\.\d+\.\d+-alpha\.\d+\b/.test(releaseIdentity), 'RELEASE guide hard-codes a concrete current alpha tag');

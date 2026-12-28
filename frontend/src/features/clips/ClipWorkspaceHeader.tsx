@@ -4,7 +4,7 @@ type ClipWorkspaceHeaderProps = {
   stage: ClipWorkspaceStage;
   pendingReviewCount: number;
   readyCount: number;
-  queueSummary: ClipQueueSummary & { copyReady: number };
+  queueSummary: ClipQueueSummary;
   hasDrafts: boolean;
   onStageChange: (stage: ClipWorkspaceStage) => void;
 };
@@ -18,8 +18,8 @@ export default function ClipWorkspaceHeader({
   onStageChange,
 }: ClipWorkspaceHeaderProps) {
   return (
-    <>
-      <div className="grid grid-cols-4 gap-1" aria-label="Clip workspace stages">
+    <div className="clip-stage-bar">
+      <div className="grid grid-cols-4 gap-1 studio-segments" aria-label="Clip workspace stages">
         {([
           { stage: 'find', label: 'Find' },
           { stage: 'review', label: 'Review', count: pendingReviewCount },
@@ -42,25 +42,22 @@ export default function ClipWorkspaceHeader({
         ))}
       </div>
 
-      {hasDrafts && (
-        <div className="grid grid-cols-4 gap-1 text-center text-[10px]">
-          <QueueStat label="Suggested" value={queueSummary.suggested} />
-          <QueueStat label="Prepare" value={queueSummary.prepare} />
-          <QueueStat label="Copy ready" value={queueSummary.copyReady} />
-          <QueueStat label="Ready" value={readyCount} />
+      {hasDrafts && (queueSummary.exporting + queueSummary.failed + queueSummary.exported > 0) && (
+        <div className="flex flex-wrap gap-1 pt-2 text-center text-[11px]">
           <QueueStat label="Exporting" value={queueSummary.exporting} />
           <QueueStat label="Retry" value={queueSummary.retry} warning={queueSummary.retry > 0} />
           <QueueStat label="Failed" value={queueSummary.failed} warning={queueSummary.failed > 0} />
           <QueueStat label="Exported" value={queueSummary.exported} />
         </div>
       )}
-    </>
+    </div>
   );
 }
 
 function QueueStat({ label, value, warning = false }: { label: string; value: number; warning?: boolean }) {
+  if (!value) return null;
   return (
-    <div className={`rounded bg-editor-surface px-1.5 py-1 ${warning ? 'text-editor-warning' : 'text-editor-text-muted'}`}>
+    <div className={`flex items-center gap-1 rounded bg-editor-surface px-1.5 py-1 ${warning ? 'text-editor-warning' : 'text-editor-text-muted'}`}>
       <div className="text-xs font-semibold text-editor-text">{value}</div>
       <div>{label}</div>
     </div>

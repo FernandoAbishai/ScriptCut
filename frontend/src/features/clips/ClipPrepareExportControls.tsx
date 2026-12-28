@@ -39,16 +39,9 @@ export default function ClipPrepareExportControls({
 }: ClipPrepareExportControlsProps) {
   return (
     <>
-      <div className="flex items-center justify-between gap-2">
-        <div>
-          <h3 className="text-xs font-medium">Your clips</h3>
-          <p className="mt-1 text-[10px] text-editor-text-muted">
-            {stage === 'prepare'
-              ? 'Review the clip, adjust its settings, and optionally generate publishing copy.'
-              : 'Export only clips that pass the existing readiness checks.'}
-          </p>
-        </div>
-        {stage === 'export' && (
+      {stage === 'export' && (
+        <div className="flex items-center justify-between gap-2">
+          <h3 className="text-sm font-medium">Your clips</h3>
           <div className="flex items-center gap-1">
             {isBatchExporting && (
               <button onClick={onStopBatchExport} className="flex items-center gap-1 rounded bg-editor-border px-2 py-1 text-[10px] text-editor-text-muted hover:bg-editor-surface">
@@ -64,23 +57,20 @@ export default function ClipPrepareExportControls({
               {hasCompletedExports ? 'Export remaining' : 'Export all ready clips'}
             </button>
           </div>
-        )}
-      </div>
+        </div>
+      )}
 
-      {stage === 'prepare' && preparableDraftCount > 0 && (
+      {stage === 'prepare' && preparableDraftCount > 1 && (
         <button
           onClick={onPrepareReady}
           className="w-full rounded bg-editor-success/20 px-3 py-2 text-xs text-editor-success hover:bg-editor-success/30"
         >
-          Prepare {preparableDraftCount} ready {preparableDraftCount === 1 ? 'clip' : 'clips'} for export
+          Prepare {preparableDraftCount} ready clips for export
         </button>
       )}
 
       {stage === 'export' && (
         <>
-          <div className="rounded bg-editor-surface px-2 py-1.5 text-[10px] leading-4 text-editor-text-muted">
-            Ready clips are exported in order. Failed clips remain available for retry.
-          </div>
           <div className="space-y-1 rounded bg-editor-surface p-2">
             <div className="flex items-center justify-between gap-2">
               <span className="text-[10px] font-medium uppercase tracking-wide text-editor-text-muted">Export folder</span>
@@ -89,6 +79,7 @@ export default function ClipPrepareExportControls({
               )}
             </div>
             <input
+              aria-label="Clip export folder"
               value={exportDirectory}
               onChange={(event) => onExportDirectoryChange(event.target.value)}
               disabled={exportBusy}
@@ -96,6 +87,7 @@ export default function ClipPrepareExportControls({
               className="w-full rounded border border-editor-border bg-editor-bg px-2 py-1.5 text-[11px] text-editor-text focus:border-editor-accent focus:outline-none"
             />
           </div>
+          <p className="text-xs text-editor-text-muted">Matching filenames get a number to keep earlier exports.</p>
           {isBatchExporting && (
             <div className="space-y-1 rounded bg-editor-surface px-2.5 py-2 text-[11px] text-editor-text-muted">
               <div className="flex justify-between gap-2">

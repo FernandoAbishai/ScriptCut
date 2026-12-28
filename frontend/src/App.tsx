@@ -1,7 +1,16 @@
 import { lazy, Suspense, useCallback, useEffect, useState, useRef, type RefObject } from 'react';
+import { useAIJobController } from './features/ai/useAIJobController';
+import { useClipExportController } from './features/clips/useClipExportController';
+import { useShallow } from 'zustand/react/shallow';
+import ChaptersPanel, { ChapterDialog } from './components/ChaptersPanel';
+import TextDeliveryDialog from './components/TextDeliveryDialog';
+import { HistoryControls, ShortcutDialog } from './components/StudioTools';
+import type { Chapter, ClipSuggestion } from './types/project';
+import type { TextFormat } from './utils/textDelivery';
 import { useEditorStore } from './store/editorStore';
 import { useAIStore } from './store/aiStore';
 import VideoPlayer from './components/VideoPlayer';
+import { useWaveformData } from './hooks/useWaveformData';
 import TranscriptEditor from './components/TranscriptEditor';
 import WaveformTimeline from './components/WaveformTimeline';
 import EditorTaskHeader from './components/EditorTaskHeader';
@@ -38,6 +47,11 @@ import {
 } from './hooks/useProjectAutosave';
 import {
   FolderOpen,
+  FileText,
+  Keyboard,
+  House,
+  Bookmark,
+  Clapperboard,
   Film,
   Settings,
   Sparkles,
@@ -60,7 +74,7 @@ import {
 } from './utils/editorTask';
 import { getCreatorErrorPresentation } from './utils/creatorErrors';
 import { resolveBackendFileUrl } from './utils/backendFile';
-import { appendTranscriptSelectionClipDraft } from './features/clips/clipDraftModel';
+import { appendTranscriptSelectionClipDraft, createShortsClipDraft } from './features/clips/clipDraftModel';
 import type { TranscriptSelectionSummary } from './utils/transcriptSelection';
 
 const IS_ELECTRON = !!window.electronAPI;
@@ -84,7 +98,30 @@ export default function App() {
     setExportOptions,
     setPreviewAspectRatio,
     backendUrl,
-  } = useEditorStore();
+    chapters,
+    isExporting,
+  } = useEditorStore(useShallow((state) => ({
+    videoPath: state.videoPath,
+    words: state.words,
+    deletedRanges: state.deletedRanges,
+    editOperations: state.editOperations,
+    isTranscribing: state.isTranscribing,
+    transcriptionProgress: state.transcriptionProgress,
+    loadVideo: state.loadVideo,
+    setBackendUrl: state.setBackendUrl,
+    setExportOptions: state.setExportOptions,
+    setPreviewAspectRatio: state.setPreviewAspectRatio,
+    backendUrl: state.backendUrl,
+    chapters: state.chapters,
+    isExporting: state.isExporting,
+  })));
+  const aiBusy = useAIStore((state) => state.isProcessing);
+  const [showHelp, setShowHelp] = useState(false);
+  const [showChapters, setShowChapters] = useState(false);
+  const [editChapter, setEditChapter] = useState<Chapter | null>(null);
+  const [textDelivery, setTextDelivery] = useState<TextFormat | null>(null);
+  const [leaveAction, setLeaveAction] = useState<'open' | 'home' | null>(null);
+  const [openingMedia, setOpeningMedia] = useState(false);
 
   const [activePanel, setActivePanel] = useState<Panel>(null);
   const [draftToPrepare, setDraftToPrepare] = useState<string | null>(null);
@@ -112,7 +149,7 @@ export default function App() {
   const [creatorNotice, setCreatorNotice] = useState<CreatorNoticeData | null>(null);
   const [autosaveRestoreRequest, setAutosaveRestoreRequest] = useState<{
     data: ReturnType<typeof parseProjectFile>;
-    resolve: (restore: boolean) => void;
+    resolve: (restore: boolean | null) => void;
     restartLabel: string;
   } | null>(null);
   const [isCheckingSystem, setIsCheckingSystem] = useState(IS_ELECTRON);
@@ -144,10 +181,25 @@ export default function App() {
     transcriptionModel,
     onCompleted: handleTranscriptionCompleted,
   });
+  const waveform = useWaveformData();
+  const aiJobController = useAIJobController({ backendUrl });
+  const clipExportController = useClipExportController({ setCreatorNotice });
+  const clipExportRunning = clipExportController.exportBusy;
   const fullVideoExportController = useFullVideoExportController({ backendUrl, workspaceRevision });
 
-  useKeyboardShortcuts();
   const autosave = useProjectAutosave();
+  const mediaBusy = openingMedia || isExporting || clipExportRunning || aiBusy || isTranscribing
+    || isBrowserUploading || manualSaveStatus === 'saving' || autosave.status === 'saving';
+  const protectChanges = words.length > 0 && autosave.status !== 'saved';
+
+  useEffect(() => {
+    setShowChapters(false);
+    setEditChapter(null);
+    setTextDelivery(null);
+    setShowMoreMenu(false);
+    setLeaveAction(null);
+    setManualSaveStatus('idle');
+  }, [workspaceRevision]);
 
   useEffect(() => {
     if (!IS_ELECTRON) return;
@@ -255,13 +307,21 @@ export default function App() {
 
   useEffect(() => {
     if (!showMoreMenu) return;
+    const closeOnOutside = (event: PointerEvent) => {
+      if (!(event.target instanceof Element) || event.target.closest('#editor-more-menu, [aria-controls="editor-more-menu"]')) return;
+      setShowMoreMenu(false);
+    };
     const closeOnEscape = (event: KeyboardEvent) => {
       if (event.key !== 'Escape') return;
       setShowMoreMenu(false);
       moreToolsButtonRef.current?.focus();
     };
     document.addEventListener('keydown', closeOnEscape);
-    return () => document.removeEventListener('keydown', closeOnEscape);
+    document.addEventListener('pointerdown', closeOnOutside);
+    return () => {
+      document.removeEventListener('keydown', closeOnEscape);
+      document.removeEventListener('pointerdown', closeOnOutside);
+    };
   }, [showMoreMenu]);
 
   const refreshRecentProjects = () => setRecentProjects(listRecentProjects());
@@ -277,11 +337,11 @@ export default function App() {
   };
 
   const restoreProject = async (data: ReturnType<typeof parseProjectFile>) => {
+    const videoUrl = await resolveBackendFileUrl(backendUrl, data.videoPath);
     invalidateTranscriptionRun();
     setShowSampleGuide(false);
     setDraftToPrepare(null);
     setActivePanel(null);
-    const videoUrl = await resolveBackendFileUrl(backendUrl, data.videoPath);
     loadProjectState(data, videoUrl);
     setWorkspaceRevision((current) => current + 1);
     const workflow = getProjectWorkflow(data.aiWorkspace);
@@ -302,7 +362,8 @@ export default function App() {
   }, [invalidateTranscriptionRun]);
 
   const handleLoadProject = async () => {
-    if (!IS_ELECTRON) return;
+    if (!IS_ELECTRON || openingMedia || isOpeningSample) return;
+    setOpeningMedia(true);
     setCreatorNotice(null);
     try {
       const projectPath = await window.electronAPI!.openProject();
@@ -319,11 +380,14 @@ export default function App() {
         onAction: handleLoadProject,
         onDismiss: () => setCreatorNotice(null),
       });
+    } finally {
+      setOpeningMedia(false);
     }
   };
 
   const recoverAutosave = async (candidate: AutosaveCandidate, snapshotIndex = 0) => {
-    if (!IS_ELECTRON) return;
+    if (!IS_ELECTRON || openingMedia || isOpeningSample) return;
+    setOpeningMedia(true);
     setRecoveryError('');
     try {
       const path = getAutosaveSnapshotPaths(candidate.videoPath)[snapshotIndex] || candidate.path;
@@ -338,6 +402,8 @@ export default function App() {
         setRecoveryCandidate(listAutosaveCandidates()[0] || null);
       }
       setRecoveryError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setOpeningMedia(false);
     }
   };
 
@@ -351,6 +417,7 @@ export default function App() {
         const snapshot = createProjectSnapshot();
         if (snapshot) rememberProject(savedPath, snapshot, 'project');
         window.setTimeout(() => setManualSaveStatus('idle'), 1800);
+        if (leaveAction) continueNavigation(leaveAction);
       }
     } catch (err) {
       console.error('Failed to save project:', err);
@@ -366,7 +433,8 @@ export default function App() {
   };
 
   const openRecentProject = async (project: RecentProject) => {
-    if (!IS_ELECTRON) return;
+    if (!IS_ELECTRON || openingMedia || isOpeningSample) return;
+    setOpeningMedia(true);
     setCreatorNotice(null);
     try {
       const content = await window.electronAPI!.readProjectFile(project.path);
@@ -380,6 +448,8 @@ export default function App() {
         ...getCreatorErrorPresentation('recent-project', err),
         onDismiss: () => setCreatorNotice(null),
       });
+    } finally {
+      setOpeningMedia(false);
     }
   };
 
@@ -425,17 +495,28 @@ export default function App() {
 
   const handleOpenFile = async (intent: WorkflowIntent = 'full-video') => {
     if (IS_ELECTRON) {
-      const path = await window.electronAPI!.openFile();
-      if (path) {
-        resetMediaAIWorkspaceForNewMedia();
-        setEditorWorkflow(intent);
-        applyWorkflowIntent(intent);
-        const restored = await tryRestoreAutosave(path);
-        if (restored) return;
-
-        const videoUrl = await resolveBackendFileUrl(backendUrl, path);
-        loadVideo(path, videoUrl);
-        await transcribeVideo(path, intent);
+      setOpeningMedia(true);
+      try {
+        const path = await window.electronAPI!.openFile();
+        if (path) {
+          const restored = await tryRestoreAutosave(path);
+          if (restored !== false) return;
+          const videoUrl = await resolveBackendFileUrl(backendUrl, path);
+          resetMediaAIWorkspaceForNewMedia();
+          loadVideo(path, videoUrl);
+          setEditorWorkflow(intent);
+          applyWorkflowIntent(intent);
+          await transcribeVideo(path, intent);
+        }
+      } catch (error) {
+        setCreatorNotice({
+          tone: 'error', title: 'Couldn’t open this recording',
+          message: 'Choose a supported video or audio file on this computer.',
+          technicalDetails: error instanceof Error ? error.message : String(error),
+          onDismiss: () => setCreatorNotice(null),
+        });
+      } finally {
+        setOpeningMedia(false);
       }
     } else {
       setBrowserWorkflowIntent(intent);
@@ -488,11 +569,11 @@ export default function App() {
         size: number;
         file_capability: string;
       };
+      const videoUrl = await resolveBackendFileUrl(backendUrl, data.path, data.file_capability);
       resetMediaAIWorkspaceForNewMedia();
+      loadVideo(data.path, videoUrl);
       setEditorWorkflow(intent);
       applyWorkflowIntent(intent);
-      const videoUrl = await resolveBackendFileUrl(backendUrl, data.path, data.file_capability);
-      loadVideo(data.path, videoUrl);
       await transcribeVideo(data.path, intent);
     } catch (err) {
       console.error('Browser upload error:', err);
@@ -506,21 +587,22 @@ export default function App() {
     if (!IS_ELECTRON) return false;
 
     for (const autosavePath of getAutosaveCandidatePaths(path)) {
+      let data: ReturnType<typeof parseProjectFile>;
       try {
         const content = await window.electronAPI!.readProjectFile(autosavePath);
-        const data = parseProjectFile(content);
-        if (data.videoPath !== path || !Array.isArray(data.words)) continue;
-
-        const shouldRestore = await new Promise<boolean>((resolve) => {
-          setAutosaveRestoreRequest({ data, resolve, restartLabel });
-        });
-        if (!shouldRestore) return false;
-
-        await restoreProject(data);
-        return true;
+        data = parseProjectFile(content);
       } catch {
-        // Try the next autosave naming convention.
+        // A legacy autosave can still be available.
+        continue;
       }
+      if (data.videoPath !== path || !data.words.length) continue;
+      const shouldRestore = await new Promise<boolean | null>((resolve) => {
+        setAutosaveRestoreRequest({ data, resolve, restartLabel });
+      });
+      if (shouldRestore !== true) return shouldRestore;
+      // A failed restore must never fall through to a fresh transcription.
+      await restoreProject(data);
+      return true;
     }
 
     return false;
@@ -534,6 +616,7 @@ export default function App() {
       if (!backendReady) throw new Error('ScriptCut’s editing service is unavailable.');
       const project = normalizeProjectFile(await window.electronAPI.openSampleProject());
       const restored = await tryRestoreAutosave(project.videoPath, 'Start sample over');
+      if (restored === null) return;
       if (!restored) {
         await restoreProject(project);
         setEditorWorkflow('full-video');
@@ -556,8 +639,42 @@ export default function App() {
     const { clipDrafts, setClipDrafts } = useAIStore.getState();
     const next = appendTranscriptSelectionClipDraft(clipDrafts, selection);
     setClipDrafts(next);
+    setEditorWorkflow('short');
+    useEditorStore.getState().setSelectedWordIndices([]);
     setDraftToPrepare(next[next.length - 1].id);
     setActivePanel('ai');
+  };
+
+  const openChapterDraft = (clip: ClipSuggestion) => {
+    const draft = createShortsClipDraft(clip, crypto.randomUUID(), 'draft', 'chapter');
+    useAIStore.getState().setClipDrafts((current) => [...current, draft]);
+    setEditorWorkflow('short');
+    setDraftToPrepare(draft.id);
+    setActivePanel('ai');
+  };
+
+  const showChapterEditor = (selected?: Chapter) => {
+    const { duration, currentTime, chapters } = useEditorStore.getState();
+    if (!words.length || duration <= 0) return;
+    const time = Math.round(Math.min(currentTime, Math.max(0, duration - 0.001)) * 1000) / 1000;
+    document.querySelector('video')?.pause();
+    setEditChapter(selected ?? chapters.find((chapter) => chapter.time === time)
+      ?? { time, title: '', id: crypto.randomUUID() });
+  };
+
+  const goHome = () => {
+    resetMediaAIWorkspaceForNewMedia();
+    useEditorStore.getState().reset();
+    setEditorWorkflow('full-video');
+    setCreatorNotice(null);
+    setBrowserUploadError('');
+    setBrowserUploadName('');
+  };
+
+  const continueNavigation = (action: 'open' | 'home') => {
+    setLeaveAction(null);
+    if (action === 'home') goHome();
+    else void handleOpenFile(currentWorkflowIntent);
   };
 
   const togglePanel = (panel: Panel) => {
@@ -606,23 +723,38 @@ export default function App() {
     : activePanel === 'export' ? 'Export' : 'Settings';
   const currentWorkflowIntent: WorkflowIntent = editorWorkflow === 'short' ? 'short' : 'full-video';
 
-  const resolveAutosaveRestore = (restore: boolean) => {
+  const resolveAutosaveRestore = (restore: boolean | null) => {
     const request = autosaveRestoreRequest;
     setAutosaveRestoreRequest(null);
     request?.resolve(restore);
   };
 
+  useKeyboardShortcuts({
+    onChapter: showChapterEditor,
+    onHelp: () => { if (videoPath) setShowHelp(true); },
+    onSave: () => { if (manualSaveStatus !== 'saving') void handleSaveProject(); },
+    onFind: () => {
+      setShowChapters(false);
+      requestAnimationFrame(() => {
+        const input = document.querySelector<HTMLInputElement>('[aria-label="Search transcript"]');
+        input?.focus();
+        input?.select();
+      });
+    },
+  });
+
   const appNotice = creatorNotice && (
-    <CreatorNotice notice={creatorNotice} className="fixed bottom-4 right-4 z-40 w-[min(28rem,calc(100vw-2rem))]" />
+    <CreatorNotice notice={creatorNotice} className="studio-toast fixed bottom-4 right-4 z-40 w-[min(28rem,calc(100vw-2rem))]" />
   );
   const autosaveRestoreDialog = (
     <CreatorDialog
       open={Boolean(autosaveRestoreRequest)}
       title="Autosaved work found"
       description="Choose whether to restore your saved changes or start over."
-      onClose={() => resolveAutosaveRestore(false)}
+      onClose={() => resolveAutosaveRestore(null)}
     >
       <div className="flex justify-end gap-2">
+        <button type="button" className="studio-quiet" onClick={() => resolveAutosaveRestore(null)}>Cancel</button>
         <button
           type="button"
           onClick={() => resolveAutosaveRestore(false)}
@@ -652,12 +784,17 @@ export default function App() {
         onLoadProject={handleLoadProject}
         onOpenSample={handleOpenSampleProject}
         isOpeningSample={isOpeningSample}
+        openingMedia={openingMedia}
         recoveryCandidate={recoveryCandidate}
         recoveryError={recoveryError}
         recentProjects={recentProjects}
         onRecoverAutosave={recoverAutosave}
         onDismissRecovery={() => setRecoveryCandidate(null)}
         onOpenRecentProject={openRecentProject}
+        onForgetRecentProject={(path) => {
+          removeRecentProject(path);
+          refreshRecentProjects();
+        }}
         systemChecks={systemChecks}
         systemChecksError={systemChecksError}
         backendStartupError={backendStartupError}
@@ -696,6 +833,10 @@ export default function App() {
       )}
       <header className="workspace-topbar">
         <div className="flex min-w-0 items-center gap-2">
+          <button type="button" className="studio-icon studio-home" title="Back to projects" aria-label="Back to projects"
+            disabled={mediaBusy} onClick={() => protectChanges ? setLeaveAction('home') : goHome()}>
+            <House size={17} />
+          </button>
           <img src="./brand/scriptcut-mark.svg" alt="ScriptCut" className="h-8 w-8 shrink-0" />
           <div className="min-w-0">
             <span className="block truncate text-sm font-semibold" title={videoPath}>
@@ -705,11 +846,12 @@ export default function App() {
           </div>
         </div>
         <div className="workspace-actions">
+          <HistoryControls />
           <ToolbarButton
             icon={<FolderOpen className="w-4 h-4" />}
             label="Open"
-            onClick={() => void handleOpenFile(currentWorkflowIntent)}
-            disabled={isBrowserUploading}
+            onClick={() => protectChanges ? setLeaveAction('open') : void handleOpenFile(currentWorkflowIntent)}
+            disabled={mediaBusy}
           />
           <ToolbarButton
             icon={manualSaveStatus === 'saving' ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
@@ -724,8 +866,20 @@ export default function App() {
             disabled={words.length === 0 || manualSaveStatus === 'saving'}
           />
           <ToolbarButton
+            icon={editorWorkflow === 'short' ? <Clapperboard size={16} /> : <Film size={16} />}
+            label={editorWorkflow === 'short' ? 'Edit Video' : 'Create Clips'}
+            onClick={() => {
+              setDraftToPrepare(null);
+              useEditorStore.getState().clearClipPresentationPreview();
+              setPreviewAspectRatio('source');
+              setEditorWorkflow(editorWorkflow === 'short' ? 'full-video' : 'short');
+              setActivePanel(editorWorkflow === 'short' ? null : 'ai');
+            }}
+            disabled={!words.length || clipExportRunning || aiBusy}
+          />
+          <ToolbarButton
             icon={editorWorkflow === 'short' ? <Film className="w-4 h-4" /> : <Sparkles className="w-4 h-4" />}
-            label={editorWorkflow === 'short' ? 'Create Clips' : 'AI Tools'}
+            label={clipExportRunning ? 'Exporting clips…' : editorWorkflow === 'short' ? 'Create Clips' : 'AI Tools'}
             buttonRef={aiButtonRef}
             active={activePanel === 'ai'}
             onClick={() => togglePanel('ai')}
@@ -762,7 +916,11 @@ export default function App() {
               <MoreHorizontal className="h-4 w-4" />
             </button>
             {showMoreMenu && (
-              <div id="editor-more-menu" className="absolute right-0 top-10 z-30 w-40 rounded-md border border-editor-border bg-editor-surface p-1 shadow-xl">
+              <div id="editor-more-menu" className="absolute right-0 top-10 z-30 w-52 rounded-md border border-editor-border bg-editor-surface p-1 shadow-xl">
+                <button type="button" className="studio-quiet w-full" onClick={() => {
+                  setShowMoreMenu(false);
+                  setShowHelp(true);
+                }}><Keyboard size={15} /> Keyboard shortcuts <kbd className="ml-auto">?</kbd></button>
                 <button
                   type="button"
                   onClick={() => {
@@ -823,18 +981,32 @@ export default function App() {
         </div>
       )}
 
-      <main className="workspace-body" aria-label="Video editor">
+      <main className="workspace-body" aria-label="Video editor"
+        inert={(openingMedia || isBrowserUploading) && !isTranscribing}>
         <div className="workspace-editing">
           <div className="workspace-panes">
             <section className="workspace-preview" aria-labelledby="workspace-preview-heading">
               <h2 id="workspace-preview-heading" className="workspace-pane-heading">Preview</h2>
               <div className="min-h-0 flex-1">
-                <VideoPlayer />
+                <VideoPlayer peaks={waveform.peaks} />
               </div>
             </section>
 
             <section className="workspace-transcript" aria-labelledby="workspace-transcript-heading">
-              <h2 id="workspace-transcript-heading" className="workspace-pane-heading">Transcript</h2>
+              <div className="studio-tabs">
+                <h2 id="workspace-transcript-heading" className="sr-only">{showChapters ? 'Chapters' : 'Transcript'}</h2>
+                <button type="button" aria-pressed={!showChapters} onClick={() => setShowChapters(false)}>
+                  <FileText size={15} /> Transcript
+                </button>
+                <button type="button" aria-pressed={showChapters} disabled={!words.length}
+                  onClick={() => { setShowChapters(true); useEditorStore.getState().setSelectedWordIndices([]); }}>
+                  <Bookmark size={15} /> Chapters {chapters.length > 0 && <span>{chapters.length}</span>}
+                </button>
+                <button type="button" className="ml-auto" disabled={!words.length}
+                  onClick={() => setTextDelivery(showChapters ? 'chapters' : 'transcript')} title="Export text" aria-label="Export text">
+                  <Download size={15} /><span className="studio-text-label">Export text</span>
+                </button>
+              </div>
               {isTranscribing ? (
                 <TranscriptionStatus
                   isTranscribing
@@ -875,8 +1047,10 @@ export default function App() {
                   }}
                   onStartWithSettings={startTranscriptionWithSettings}
                 />
+              ) : showChapters && words.length > 0 ? (
+                <ChaptersPanel onEdit={showChapterEditor} onDraft={openChapterDraft} onExport={() => setTextDelivery('chapters')} />
               ) : words.length > 0 ? (
-                <TranscriptEditor onDraftClip={openTranscriptClipDraft} />
+                <TranscriptEditor key={workspaceRevision} onDraftClip={openTranscriptClipDraft} />
               ) : (
                 <div className="flex-1 flex flex-col items-center justify-center gap-2 px-6 text-center">
                   <div className="text-sm font-medium text-editor-text">Transcript will appear here</div>
@@ -888,7 +1062,7 @@ export default function App() {
             </section>
           </div>
           <section className="workspace-timeline" aria-label="Timeline">
-            <WaveformTimeline />
+            <WaveformTimeline onChapter={showChapterEditor} waveform={waveform} />
           </section>
         </div>
 
@@ -901,7 +1075,7 @@ export default function App() {
           >
             {activePanel !== 'ai' && (
               <div className="workspace-inspector-bar">
-                <h2 className="text-sm font-semibold">{activePanel === 'export' ? 'Export Video' : sidePanelLabel}</h2>
+                <h2 className="text-sm font-semibold">{sidePanelLabel}</h2>
                 <button
                   type="button"
                   onClick={closePanel}
@@ -917,6 +1091,8 @@ export default function App() {
                 {activePanel === 'ai' && <AIPanel
                   key={workspaceRevision}
                   mode={editorWorkflow === 'short' ? 'clips' : 'general'}
+                  clipExportController={clipExportController}
+                  aiJobController={aiJobController}
                   onClose={closePanel}
                   draftToPrepare={draftToPrepare}
                   onDraftClip={openTranscriptClipDraft}
@@ -928,6 +1104,21 @@ export default function App() {
           </aside>
         )}
       </main>
+      {showHelp && <ShortcutDialog onClose={() => setShowHelp(false)} />}
+      {editChapter && <ChapterDialog chapter={editChapter} onClose={() => setEditChapter(null)} />}
+      {textDelivery && <TextDeliveryDialog initial={textDelivery} onClose={() => setTextDelivery(null)} />}
+      <CreatorDialog open={!!leaveAction} title="Leave without saving?"
+        description="This session has no current autosave. Save a project first to keep these changes."
+        onClose={() => { if (manualSaveStatus !== 'saving') setLeaveAction(null); }}>
+        {manualSaveStatus === 'error' && <p role="alert" className="text-sm text-editor-danger">Couldn’t save. Choose a writable location and try again.</p>}
+        <div className="studio-dialog-actions">
+          <button className="studio-quiet" disabled={manualSaveStatus === 'saving'} onClick={() => setLeaveAction(null)}>Cancel</button>
+          <button className="studio-quiet" disabled={manualSaveStatus === 'saving'}
+            onClick={() => { if (leaveAction) continueNavigation(leaveAction); }}>Leave</button>
+          <button className="studio-primary" disabled={manualSaveStatus === 'saving'}
+            onClick={() => void handleSaveProject()}>{manualSaveStatus === 'saving' ? 'Saving…' : 'Save Project'}</button>
+        </div>
+      </CreatorDialog>
       <CreatorDialog
         open={showSetupDialog}
         title="Setup check"

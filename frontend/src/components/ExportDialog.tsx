@@ -1,7 +1,12 @@
-import { useEffect, useRef, useState, useCallback } from 'react';
+import { useShallow } from 'zustand/react/shallow';
+import { useEffect, useRef, useState, useCallback, useMemo } from 'react';
 import { useEditorStore } from '../store/editorStore';
 import { Download, Loader2, Zap, Cog, Info, Monitor, Smartphone, Square, X, Image, FolderOpen, ExternalLink, RotateCcw, AlertTriangle, CheckCircle2 } from 'lucide-react';
 import type { CaptionStyle, ExportOptions, ProjectExportOptions } from '../types/project';
+import { useChapterEntries } from './ChaptersPanel';
+import { getDefaultExportPath, safeFileStem } from '../utils/mediaFilename';
+import { getPreviewDuration } from '../utils/playback';
+import { formatTimecode, getEmbeddedChapters } from '../utils/chapters';
 import CaptionPreview from './CaptionPreview';
 import { buildBackendFileUrl } from '../utils/backendFile';
 import type {
@@ -9,6 +14,8 @@ import type {
   FullVideoExportController,
 } from '../features/export/useFullVideoExportController';
 
+type DeliveryFormat = ExportOptions['format'] | 'wav';
+type DeliveryOptions = Omit<ProjectExportOptions, 'format'> & { format: DeliveryFormat };
 type ExportPreset = ExportOptions['preset'];
 type CaptionPreset = NonNullable<CaptionStyle['preset']>;
 
@@ -25,7 +32,7 @@ interface ExportHistoryItem {
   srtPath?: string;
   exportedAt: string;
   preset: ExportPreset;
-  format: ExportOptions['format'];
+  format: DeliveryFormat;
 }
 
 interface BackgroundCapabilities {
@@ -107,8 +114,8 @@ const CREATOR_TEMPLATES: Array<{
   { id: 'podcast-square', title: 'Podcast Clip', desc: '1:1 MP4, creator captions' },
 ];
 
-function getDefaultExportPath(videoPath: string, format: ExportOptions['format']) {
-  return videoPath.replace(/\.[^.\\/]+$/, `_edited.${format}`);
+function deliveryFilters(format: DeliveryFormat) {
+  return [{ name: format.toUpperCase(), extensions: [format] }];
 }
 
 function getPathSeparator(path: string) {
@@ -127,23 +134,15 @@ function joinPath(directory: string, filename: string) {
   return trimmed ? `${trimmed}${separator}${filename}` : filename;
 }
 
-function ensureFileExtension(filePath: string, format: ExportOptions['format']) {
+function ensureFileExtension(filePath: string, format: DeliveryFormat) {
   if (!filePath) return filePath;
-  return filePath.replace(/\.(mp4|mov|webm)$/i, '') + `.${format}`;
+  return filePath.replace(/\.(mp4|mov|webm|wav)$/i, '') + `.${format}`;
 }
 
-function safeFileStem(value: string) {
-  return value
-    .trim()
-    .replace(/[^a-zA-Z0-9_-]+/g, '_')
-    .replace(/^_+|_+$/g, '')
-    .slice(0, 56) || 'scriptcut_export';
-}
-
-function getDefaultExportFilename(videoPath: string, preset: ExportPreset, format: ExportOptions['format']) {
+function getDefaultExportFilename(videoPath: string, preset: ExportPreset, format: DeliveryFormat) {
   const sourceName = getDownloadFilename(videoPath, 'scriptcut_export').replace(/\.[^.]+$/, '');
   const presetSuffix = preset === 'source' ? 'edited' : preset.replace(/-/g, '_');
-  return `${safeFileStem(sourceName)}_${presetSuffix}.${format}`;
+  return `${safeFileStem(sourceName, 'scriptcut_export')}_${presetSuffix}.${format}`;
 }
 
 function getDownloadFilename(path: string, fallback: string) {
@@ -160,57 +159,11 @@ function loadExportHistory(): ExportHistoryItem[] {
   }
 }
 
-function getExportPresetLabel(preset: ExportPreset) {
-  switch (preset) {
-    case 'youtube-shorts':
-      return 'YouTube Shorts';
-    case 'tiktok-reels':
-      return 'TikTok/Reels';
-    case 'podcast-square':
-      return 'Podcast square';
-    default:
-      return 'Source frame';
-  }
-}
-
-function getCaptionDelivery(options: ProjectExportOptions, systemChecks: SystemChecksResponse | null) {
-  if (options.captions === 'none') return 'no captions';
-  if (options.captions === 'sidecar') return 'video + SRT captions';
-  if (systemChecks?.checks?.captions && !systemChecks.checks.captions.ok) return 'video + SRT captions';
-  return 'burned captions';
-}
-
-function getExportReadiness(
-  options: ProjectExportOptions,
-  hasCuts: boolean,
-  wordCount: number,
-  isElectron: boolean,
-  systemChecks: SystemChecksResponse | null,
-) {
-  const details = [
-    getExportPresetLabel(options.preset),
-    options.aspectRatio === 'vertical' ? '9:16 vertical' : options.aspectRatio === 'square' ? '1:1 square' : 'original frame',
-    options.mode === 'fast' && !hasCuts ? 'fast stream copy' : 'frame-accurate encode',
-    getCaptionDelivery(options, systemChecks),
-  ];
-
-  if (options.enhanceAudio) details.push('audio enhancement');
-  if (options.backgroundRemoval?.enabled) details.push('background removal');
-
-  return {
-    title: wordCount > 0 ? 'Ready to export' : 'Waiting for transcript',
-    details,
-    note: isElectron
-      ? 'Desktop exports can save directly to a chosen folder and reveal files in Finder.'
-      : 'Browser exports are saved by the backend first, then downloaded from this panel.',
-  };
-}
-
 function getExportPreflight({
   videoPath,
   duration,
   options,
-  hasCuts,
+  editedDuration,
   wordCount,
   backgroundCapabilities,
   isElectron,
@@ -220,8 +173,8 @@ function getExportPreflight({
 }: {
   videoPath: string | null;
   duration: number;
-  options: ProjectExportOptions;
-  hasCuts: boolean;
+  options: DeliveryOptions;
+  editedDuration: number;
   wordCount: number;
   backgroundCapabilities: BackgroundCapabilities | null;
   isElectron: boolean;
@@ -243,10 +196,11 @@ function getExportPreflight({
     items.push({ label: 'Source', detail: getDownloadFilename(videoPath, 'Loaded media'), state: 'ready' });
   }
 
+  if (duration > 0 && editedDuration <= 0.001) blockers.push('Restore at least one cut before exporting.');
   if (!isElectron) {
     items.push({ label: 'Destination', detail: 'Download after local render', state: 'warning' });
   } else if (exportPath) {
-    items.push({ label: 'Destination', detail: 'Exact output file selected', state: 'ready' });
+    items.push({ label: 'Destination', detail: 'Output filename selected', state: 'ready' });
   } else if (exportDirectory) {
     items.push({ label: 'Destination', detail: 'Export folder selected', state: 'ready' });
   } else {
@@ -268,7 +222,7 @@ function getExportPreflight({
     if (!captionsCheck) {
       items.push({ label: 'Captions', detail: 'Checking burn-in support', state: 'warning' });
     } else if (!captionsCheck.ok) {
-      warnings.push('This FFmpeg build will export the video with a matching .srt caption file instead of burning captions into the video.');
+      warnings.push('Burn-in is unavailable. Captions will be saved in a separate SRT file.');
       items.push({ label: 'Captions', detail: 'Video + .srt sidecar', state: 'warning' });
     } else {
       items.push({ label: 'Captions', detail: 'Burned into the video', state: 'ready' });
@@ -280,9 +234,6 @@ function getExportPreflight({
   if (options.captions !== 'none' && wordCount === 0) warnings.push('Caption export needs transcript words; this export will not include captions yet.');
   if (options.backgroundRemoval?.enabled && backgroundCapabilities && !backgroundCapabilities.available) {
     blockers.push('Background removal is enabled but MediaPipe/OpenCV is not available.');
-  }
-  if (options.mode === 'fast' && (hasCuts || options.aspectRatio !== 'source' || options.captions === 'burn-in')) {
-    warnings.push('This export needs frame-accurate re-encode even if Fast is selected.');
   }
   if (!isElectron) warnings.push('Browser mode exports to a backend temp folder first, then downloads from this panel.');
 
@@ -315,7 +266,21 @@ export default function ExportDialog({ controller }: { controller: FullVideoExpo
     setPreviewAspectRatio,
     exportOptions: options,
     setExportOptions,
-  } = useEditorStore();
+  } = useEditorStore(useShallow((state) => ({
+    videoPath: state.videoPath,
+    words: state.words,
+    deletedRanges: state.deletedRanges,
+    duration: state.duration,
+    isExporting: state.isExporting,
+    exportProgress: state.exportProgress,
+    backendUrl: state.backendUrl,
+    getKeepSegments: state.getKeepSegments,
+    getMutedRanges: state.getMutedRanges,
+    getCaptionHiddenIndices: state.getCaptionHiddenIndices,
+    setPreviewAspectRatio: state.setPreviewAspectRatio,
+    exportOptions: state.exportOptions,
+    setExportOptions: state.setExportOptions,
+  })));
   const {
     acknowledgeCompletion,
     cancelExportJob,
@@ -331,7 +296,19 @@ export default function ExportDialog({ controller }: { controller: FullVideoExpo
     workspaceRevision,
   } = controller;
 
+  const voiceSource = /\.(wav|flac|mp3|m4a)$/i.test(videoPath || '');
+  const [audioOnly, setAudioOnly] = useState(() =>
+    controller.currentFormat ? controller.currentFormat === 'wav' : voiceSource,
+  );
+  // Audio is a separate delivery choice. It must not rewrite saved video or clip options.
+  const delivery = useMemo<DeliveryOptions>(() => audioOnly ? {
+    preset: 'source', mode: 'reencode', format: 'wav', captions: 'none',
+    resolution: options.resolution, aspectRatio: 'source', enhanceAudio: false,
+  } : options, [audioOnly, options]);
   const hasCuts = deletedRanges.length > 0;
+  const entries = useChapterEntries();
+  const chapterMarkers = useMemo(() => getEmbeddedChapters(entries), [entries]);
+  const [includeChapters, setIncludeChapters] = useState(false);
   const [exportError, setExportError] = useState('');
   const [exportResult, setExportResult] = useState<ExportResult | null>(null);
   const [backgroundCapabilities, setBackgroundCapabilities] = useState<BackgroundCapabilities | null>(null);
@@ -339,16 +316,18 @@ export default function ExportDialog({ controller }: { controller: FullVideoExpo
   const [showAdvancedExport, setShowAdvancedExport] = useState(false);
   const [showExportChecks, setShowExportChecks] = useState(false);
   const [exportDirectory, setExportDirectory] = useState(() => window.localStorage.getItem(EXPORT_DIRECTORY_KEY) || '');
-  const [exportPath, setExportPath] = useState(() => window.localStorage.getItem(EXPORT_PATH_KEY) || '');
+  // A selected filename belongs to this open export panel only. Remember a
+  // chosen folder separately so another recording cannot inherit its name.
+  const [exportPath, setExportPath] = useState('');
   const [exportHistory, setExportHistory] = useState<ExportHistoryItem[]>(loadExportHistory);
   const mountedRef = useRef(true);
   const visibleExportError = exportError || (exportFailure ? getFriendlyExportError(exportFailure) : '');
-  const readiness = getExportReadiness(options, hasCuts, words.length, !!window.electronAPI, systemChecks);
+  const editedDuration = useMemo(() => getPreviewDuration(duration, deletedRanges, true), [duration, deletedRanges]);
   const preflight = getExportPreflight({
     videoPath,
     duration,
-    options,
-    hasCuts,
+    options: delivery,
+    editedDuration,
     wordCount: words.length,
     backgroundCapabilities,
     isElectron: !!window.electronAPI,
@@ -474,25 +453,20 @@ export default function ExportDialog({ controller }: { controller: FullVideoExpo
   const chooseExportPath = useCallback(async () => {
     if (!window.electronAPI || !videoPath) return;
     const selectedPath = await window.electronAPI.saveFile({
-      title: 'Save exported video',
+      title: delivery.format === 'wav' ? 'Save edited audio' : 'Save exported video',
       defaultPath: exportPath
-        ? ensureFileExtension(exportPath, options.format)
+        ? ensureFileExtension(exportPath, delivery.format)
         : exportDirectory
-          ? joinPath(exportDirectory, getDefaultExportFilename(videoPath, options.preset, options.format))
-          : getDefaultExportPath(videoPath, options.format),
-      filters: [
-        { name: 'MP4', extensions: ['mp4'] },
-        { name: 'MOV', extensions: ['mov'] },
-        { name: 'WebM', extensions: ['webm'] },
-      ],
+          ? joinPath(exportDirectory, getDefaultExportFilename(videoPath, delivery.preset, delivery.format))
+          : getDefaultExportPath(videoPath, delivery.format),
+      filters: deliveryFilters(delivery.format),
     });
     if (!selectedPath) return;
-    const normalizedPath = ensureFileExtension(selectedPath, options.format);
+    const normalizedPath = ensureFileExtension(selectedPath, delivery.format);
     setExportPath(normalizedPath);
     setExportDirectory('');
-    window.localStorage.setItem(EXPORT_PATH_KEY, normalizedPath);
     window.localStorage.removeItem(EXPORT_DIRECTORY_KEY);
-  }, [exportDirectory, exportPath, options.format, options.preset, videoPath]);
+  }, [exportDirectory, exportPath, delivery.format, delivery.preset, videoPath]);
 
   const rememberExport = useCallback((item: ExportHistoryItem) => {
     setExportHistory((current) => {
@@ -567,14 +541,14 @@ export default function ExportDialog({ controller }: { controller: FullVideoExpo
     acknowledgeCompletion(pendingCompletion.jobId);
   }, [acknowledgeCompletion, applyExportCompletion, pendingCompletion, videoPath, workspaceRevision]);
 
-  const startExport = useCallback(async (exportOptions: ProjectExportOptions) => {
+  const startExport = useCallback(async (exportOptions: DeliveryOptions) => {
     if (!videoPath) return;
 
     const currentPreflight = getExportPreflight({
       videoPath,
       duration,
       options: exportOptions,
-      hasCuts,
+      editedDuration,
       wordCount: words.length,
       backgroundCapabilities,
       isElectron: !!window.electronAPI,
@@ -593,20 +567,15 @@ export default function ExportDialog({ controller }: { controller: FullVideoExpo
         : exportDirectory
           ? joinPath(exportDirectory, getDefaultExportFilename(videoPath, exportOptions.preset, exportOptions.format))
           : await window.electronAPI.saveFile({
-            title: 'Save exported video',
+            title: exportOptions.format === 'wav' ? 'Save edited audio' : 'Save exported video',
             defaultPath: getDefaultExportPath(videoPath, exportOptions.format),
-            filters: [
-              { name: 'MP4', extensions: ['mp4'] },
-              { name: 'MOV', extensions: ['mov'] },
-              { name: 'WebM', extensions: ['webm'] },
-            ],
+            filters: deliveryFilters(exportOptions.format),
           })
       : undefined;
     if (window.electronAPI && !outputPath) return;
     if (useEditorStore.getState().videoPath !== videoPath) return;
     if (window.electronAPI && outputPath && !exportPath && !exportDirectory) {
       setExportPath(outputPath);
-      window.localStorage.setItem(EXPORT_PATH_KEY, outputPath);
     }
 
     setExportError('');
@@ -632,7 +601,8 @@ export default function ExportDialog({ controller }: { controller: FullVideoExpo
           ...exportOptions,
           mode: hasCuts ? 'reencode' : exportOptions.mode,
           input_path: videoPath,
-          output_path: outputPath || undefined,
+          output_path: outputPath ? ensureFileExtension(outputPath, exportOptions.format) : undefined,
+          chapters: exportOptions.format !== 'wav' && includeChapters && chapterMarkers.length ? chapterMarkers : undefined,
           keep_segments: keepSegments,
           muted_ranges: getMutedRanges(),
           words: exportOptions.captions !== 'none' ? words : undefined,
@@ -645,11 +615,11 @@ export default function ExportDialog({ controller }: { controller: FullVideoExpo
       if (!mountedRef.current || useEditorStore.getState().videoPath !== videoPath) return;
       setExportError(getFriendlyExportError(err instanceof Error ? err.message : String(err)));
     }
-  }, [videoPath, duration, hasCuts, words, backgroundCapabilities, exportDirectory, exportPath, systemChecks, getKeepSegments, getMutedRanges, getCaptionHiddenIndices, deletedRanges, startExportJob, workspaceRevision]);
+  }, [videoPath, duration, editedDuration, hasCuts, words, backgroundCapabilities, exportDirectory, exportPath, systemChecks, getKeepSegments, getMutedRanges, getCaptionHiddenIndices, deletedRanges, startExportJob, workspaceRevision, includeChapters, chapterMarkers]);
 
   const handleExport = useCallback(() => {
-    void startExport(options);
-  }, [options, startExport]);
+    void startExport(delivery);
+  }, [delivery, startExport]);
 
   const retryWithReencode = useCallback(() => {
     const nextOptions = { ...options, mode: 'reencode' as const };
@@ -680,492 +650,505 @@ export default function ExportDialog({ controller }: { controller: FullVideoExpo
   }, [canRetryExport, retryExportJob]);
 
   return (
-    <div className="p-4 space-y-5">
-      <div className="space-y-2 rounded border border-editor-border bg-editor-surface p-3">
-        <div className="flex items-center justify-between gap-2">
-          <span className="text-xs font-medium text-editor-text">{readiness.title}</span>
-          <span className="rounded bg-editor-accent/10 px-2 py-0.5 text-[10px] text-editor-accent">
-            {Math.max(0, words.length)} words
-          </span>
+    <div className="full-export-layout">
+      <div className="full-export-body">
+        <div className="export-duration">
+          <span>Edited {audioOnly ? 'audio' : 'video'} <strong>{formatTimecode(editedDuration, true)}</strong></span>
+          {hasCuts && <span>{(duration - editedDuration).toFixed(1)}s cut</span>}
+          <strong>{delivery.format.toUpperCase()}</strong>
         </div>
-        <div className="flex flex-wrap gap-1">
-          {readiness.details.map((detail) => (
-            <span key={detail} className="rounded bg-editor-bg px-1.5 py-0.5 text-[10px] text-editor-text-muted">
-              {detail === 'fast stream copy'
-                ? 'Fast export'
-                : detail === 'frame-accurate encode'
-                  ? 'Frame-accurate export'
-                  : detail}
-            </span>
-          ))}
-        </div>
-        <p className="text-[11px] leading-4 text-editor-text-muted">{readiness.note}</p>
-      </div>
 
-      <button
-        type="button"
-        onClick={() => setShowExportChecks((current) => !current)}
-        aria-expanded={showExportChecks}
-        aria-controls="export-checks"
-        className="w-full rounded border border-editor-border bg-editor-surface px-3 py-2 text-left text-xs text-editor-text-muted hover:text-editor-text"
-      >
-        {showExportChecks ? 'Hide export checks' : 'Export checks'}
-      </button>
-
-      {showExportChecks && <div id="export-checks" className="grid grid-cols-2 gap-2 rounded border border-editor-border bg-editor-surface p-2">
-        {preflight.items.map((item) => (
-          <div key={item.label} className="min-w-0 rounded bg-editor-bg px-2 py-1.5">
-            <div className="flex items-center gap-1 text-[10px] font-medium text-editor-text-muted">
-              {item.state === 'ready' ? (
-                <CheckCircle2 className="h-3 w-3 shrink-0 text-editor-success" />
-              ) : (
-                <AlertTriangle className={`h-3 w-3 shrink-0 ${item.state === 'blocked' ? 'text-editor-danger' : 'text-editor-warning'}`} />
-              )}
-              {item.label}
+        {(preflight.blockers.length > 0 || preflight.warnings.length > 0) && (
+          <div className={`space-y-1 rounded border p-2 text-[11px] ${
+            preflight.blockers.length > 0
+              ? 'border-editor-warning/30 bg-editor-warning/10 text-editor-warning'
+              : 'border-editor-accent/30 bg-editor-accent/10 text-editor-accent'
+          }`}>
+            <div className="flex items-center gap-1 font-medium">
+              {preflight.blockers.length > 0 ? <AlertTriangle className="h-3.5 w-3.5" /> : <Info className="h-3.5 w-3.5" />}
+              {preflight.blockers.length ? 'Before exporting' : 'Export details'}
             </div>
-            <div className="mt-0.5 truncate text-[10px] text-editor-text" title={item.detail}>{item.detail}</div>
+            {[...preflight.blockers, ...preflight.warnings].map((item) => (
+              <div key={item}>{item}</div>
+            ))}
           </div>
-        ))}
-      </div>}
+        )}
 
-      {(preflight.blockers.length > 0 || preflight.warnings.length > 0) && (
-        <div className={`space-y-1 rounded border p-2 text-[11px] ${
-          preflight.blockers.length > 0
-            ? 'border-editor-warning/30 bg-editor-warning/10 text-editor-warning'
-            : 'border-editor-accent/30 bg-editor-accent/10 text-editor-accent'
-        }`}>
-          <div className="flex items-center gap-1 font-medium">
-            {preflight.blockers.length > 0 ? <AlertTriangle className="h-3.5 w-3.5" /> : <Info className="h-3.5 w-3.5" />}
-            Export preflight
-          </div>
-          {[...preflight.blockers, ...preflight.warnings].map((item) => (
-            <div key={item}>{item}</div>
-          ))}
+        <div className="studio-segments flex" role="group" aria-label="Export type">
+          <button type="button" aria-pressed={!audioOnly} disabled={isExporting}
+            onClick={() => { setAudioOnly(false); setExportResult(null); setExportError(''); }}>Video</button>
+          <button type="button" aria-pressed={audioOnly} disabled={isExporting}
+            onClick={() => { setAudioOnly(true); setExportResult(null); setExportError(''); }}>Audio · WAV</button>
         </div>
-      )}
+        {audioOnly ? (
+          <p className="text-xs leading-5 text-editor-text-muted">
+            Uncompressed audio at 48 kHz, 16-bit PCM. Includes cuts, mutes and room tone. Save subtitles separately with Export text.
+          </p>
+        ) : (
+          <fieldset className="space-y-2">
+            <legend className="text-xs text-editor-text-muted font-medium">Output</legend>
+            {voiceSource && <p className="text-xs text-editor-text-muted">Your voice drives an animated waveform in the exported video.</p>}
+            <div className="grid grid-cols-2 gap-2">
+              <ModeCard
+                active={options.preset === 'source'}
+                onClick={() => applyPreset('source')}
+                icon={<Monitor className="w-4 h-4" />}
+                title="Source"
+                desc={voiceSource ? "16:9 waveform" : "Original frame"}
+              />
+              <ModeCard
+                active={options.preset === 'youtube-shorts'}
+                onClick={() => applyPreset('youtube-shorts')}
+                icon={<Smartphone className="w-4 h-4" />}
+                title="Shorts"
+                desc="9:16 vertical"
+              />
+              <ModeCard
+                active={options.preset === 'tiktok-reels'}
+                onClick={() => applyPreset('tiktok-reels')}
+                icon={<Smartphone className="w-4 h-4" />}
+                title="TikTok/Reels"
+                desc="9:16 vertical"
+              />
+              <ModeCard
+                active={options.preset === 'podcast-square'}
+                onClick={() => applyPreset('podcast-square')}
+                icon={<Square className="w-4 h-4" />}
+                title="Podcast"
+                desc="1:1 square"
+              />
+            </div>
+          </fieldset>
+        )}
 
-      <fieldset className="space-y-2">
-        <legend className="text-xs text-editor-text-muted font-medium">Output</legend>
-        <div className="grid grid-cols-2 gap-2">
-          <ModeCard
-            active={options.preset === 'source'}
-            onClick={() => applyPreset('source')}
-            icon={<Monitor className="w-4 h-4" />}
-            title="Source"
-            desc="Original frame"
-          />
-          <ModeCard
-            active={options.preset === 'youtube-shorts'}
-            onClick={() => applyPreset('youtube-shorts')}
-            icon={<Smartphone className="w-4 h-4" />}
-            title="Shorts"
-            desc="9:16 vertical"
-          />
-          <ModeCard
-            active={options.preset === 'tiktok-reels'}
-            onClick={() => applyPreset('tiktok-reels')}
-            icon={<Smartphone className="w-4 h-4" />}
-            title="TikTok/Reels"
-            desc="9:16 vertical"
-          />
-          <ModeCard
-            active={options.preset === 'podcast-square'}
-            onClick={() => applyPreset('podcast-square')}
-            icon={<Square className="w-4 h-4" />}
-            title="Podcast"
-            desc="1:1 square"
-          />
-        </div>
-      </fieldset>
-
-      <fieldset className="space-y-2">
-        <legend className="text-xs text-editor-text-muted font-medium">Destination</legend>
-        {window.electronAPI ? (
-          <div className="space-y-2 rounded border border-editor-border bg-editor-surface p-2">
-            <div className="flex items-center justify-between gap-2">
-              <div className="min-w-0">
-                <div className="truncate text-[11px] text-editor-text">
-                  {exportPath || exportDirectory || 'Choose where to save the export'}
+        <fieldset className="space-y-2">
+          <legend className="text-xs text-editor-text-muted font-medium">Destination</legend>
+          {window.electronAPI ? (
+            <div className="space-y-2 rounded border border-editor-border bg-editor-surface p-2">
+              <div className="flex min-w-0 flex-col gap-2">
+                <div className="min-w-0">
+                  <div className="text-xs text-editor-text [overflow-wrap:anywhere]">
+                    {exportPath ? ensureFileExtension(exportPath, delivery.format) : exportDirectory || 'Choose where to save the export'}
+                  </div>
+                  <div className="text-[11px] text-editor-text-muted [overflow-wrap:anywhere]">
+                    {exportPath
+                      ? 'Selected filename'
+                      : exportDirectory
+                      ? getDefaultExportFilename(videoPath || 'scriptcut_export', delivery.preset, delivery.format)
+                      : 'Uses native Save dialog'}
+                  </div>
                 </div>
-                <div className="text-[10px] text-editor-text-muted">
-                  {exportPath
-                    ? 'Exact output file'
-                    : exportDirectory
-                    ? getDefaultExportFilename(videoPath || 'scriptcut_export', options.preset, options.format)
-                    : 'Uses native Save dialog'}
+                <div className="flex flex-wrap gap-1.5">
+                  {(exportPath || exportDirectory) && (
+                    <button
+                      onClick={() => {
+                        setExportPath('');
+                        setExportDirectory('');
+                        window.localStorage.removeItem(EXPORT_PATH_KEY);
+                        window.localStorage.removeItem(EXPORT_DIRECTORY_KEY);
+                      }}
+                      className="rounded bg-editor-border px-2 py-1.5 text-[11px] text-editor-text hover:bg-editor-bg"
+                    >
+                      Reset
+                    </button>
+                  )}
+                  {(exportPath || exportDirectory || exportHistory.length > 0) && (
+                    <button
+                      onClick={revealExportDirectory}
+                      className="rounded bg-editor-border px-2 py-1.5 text-[11px] text-editor-text hover:bg-editor-bg"
+                    >
+                      Reveal
+                    </button>
+                  )}
+                  <button
+                    onClick={chooseExportPath}
+                    className="flex items-center gap-1 rounded bg-editor-border px-2 py-1.5 text-[11px] text-editor-text hover:bg-editor-bg"
+                  >
+                    <Download className="h-3 w-3" />
+                    Save as
+                  </button>
+                  <button
+                    onClick={chooseExportDirectory}
+                    className="flex items-center gap-1 rounded bg-editor-border px-2 py-1.5 text-[11px] text-editor-text hover:bg-editor-bg"
+                    title="Choose an export folder and auto-name files"
+                  >
+                    <FolderOpen className="h-3 w-3" />
+                    Folder
+                  </button>
                 </div>
               </div>
-              <div className="flex shrink-0 gap-1">
-                {(exportPath || exportDirectory) && (
-                  <button
+            </div>
+          ) : (
+            <div className="rounded border border-editor-border bg-editor-surface px-3 py-2 text-[11px] text-editor-text-muted">
+              Browser download after the local render completes.
+            </div>
+          )}
+        </fieldset>
+
+        {!audioOnly && (
+          <>
+            <SelectField
+              label="Captions"
+              value={options.captions}
+              onChange={(v) => setExportOptions((o) => ({ ...o, captions: v as ExportOptions['captions'] }))}
+              options={[
+                { value: 'none', label: 'No captions' },
+                {
+                  value: 'burn-in',
+                  label: systemChecks?.checks?.captions?.ok === false
+                    ? 'On video (SRT fallback on this computer)'
+                    : 'On video',
+                },
+                { value: 'sidecar', label: 'Separate SRT' },
+              ]}
+            />
+
+            {chapterMarkers.length > 0 && (
+              <label className="flex items-start gap-2 text-xs leading-5 text-editor-text">
+                <input type="checkbox" className="mt-0.5 h-4 w-4 accent-editor-accent" checked={includeChapters}
+                  disabled={isExporting} onChange={(event) => setIncludeChapters(event.currentTarget.checked)} />
+                <span>Embed {chapterMarkers.length} {chapterMarkers.length === 1 ? 'chapter' : 'chapters'} in video
+                  <span className="block text-editor-text-muted">Players that support chapters can jump to each section.</span>
+                </span>
+              </label>
+            )}
+            <button
+              type="button"
+              onClick={() => setShowAdvancedExport((current) => !current)}
+              aria-expanded={showAdvancedExport}
+              aria-controls="advanced-export-settings"
+              className="w-full rounded border border-editor-border bg-editor-surface px-3 py-2 text-left text-xs font-medium text-editor-text-muted hover:text-editor-text"
+            >
+              {showAdvancedExport ? 'Hide advanced export settings' : 'Advanced export settings'}
+            </button>
+
+            {showAdvancedExport && <div id="advanced-export-settings" className="space-y-4" aria-label="Advanced export settings">
+              <fieldset className="space-y-2">
+                <legend className="text-xs text-editor-text-muted font-medium">Creator Templates</legend>
+                <div className="grid grid-cols-1 gap-2">
+                  {CREATOR_TEMPLATES.map((template) => (
+                    <button
+                      key={template.id}
+                      onClick={() => applyCreatorTemplate(template.id)}
+                      className="flex items-center justify-between gap-3 rounded border border-editor-border bg-editor-surface px-3 py-2 text-left hover:border-editor-accent/60"
+                    >
+                      <span className="min-w-0">
+                        <span className="block text-xs font-medium text-editor-text">{template.title}</span>
+                        <span className="block truncate text-[10px] text-editor-text-muted">{template.desc}</span>
+                      </span>
+                      <RotateCcw className="h-3.5 w-3.5 shrink-0 text-editor-text-muted" />
+                    </button>
+                  ))}
+                </div>
+              </fieldset>
+
+              <fieldset className="space-y-2">
+                <legend className="text-xs text-editor-text-muted font-medium">Export Mode</legend>
+                <div className="grid grid-cols-2 gap-2">
+                  <ModeCard
+                    active={options.mode === 'fast'}
                     onClick={() => {
-                      setExportPath('');
-                      setExportDirectory('');
-                      window.localStorage.removeItem(EXPORT_PATH_KEY);
-                      window.localStorage.removeItem(EXPORT_DIRECTORY_KEY);
+                      setPreviewAspectRatio('source');
+                      setExportOptions((o) => ({ ...o, mode: 'fast', preset: 'source', aspectRatio: 'source' }));
                     }}
-                    className="rounded bg-editor-border px-2 py-1 text-[10px] text-editor-text-muted hover:bg-editor-bg"
-                  >
-                    Reset
-                  </button>
+                    icon={<Zap className="w-4 h-4" />}
+                    title="Fast"
+                    desc="Copy when possible"
+                  />
+                  <ModeCard
+                    active={options.mode === 'reencode'}
+                    onClick={() => setExportOptions((o) => ({ ...o, mode: 'reencode' }))}
+                    icon={<Cog className="w-4 h-4" />}
+                    title="Re-encode"
+                    desc="Custom quality, slower"
+                  />
+                </div>
+              </fieldset>
+
+              {options.mode === 'reencode' && (
+                <SelectField
+                  label="Resolution"
+                  value={options.resolution}
+                  onChange={(v) => setExportOptions((o) => ({ ...o, resolution: v as ExportOptions['resolution'] }))}
+                  options={[
+                    { value: '720p', label: '720p (HD)' },
+                    { value: '1080p', label: '1080p (Full HD)' },
+                    { value: '4k', label: '4K (Ultra HD)' },
+                  ]}
+                />
+              )}
+
+              {options.aspectRatio !== 'source' && (
+                <ReframeControls
+                  value={options.reframe}
+                  onChange={(reframe) => setExportOptions((o) => ({ ...o, reframe }))}
+                />
+              )}
+
+              <SelectField
+                label="Format"
+                value={options.format}
+                onChange={(v) => setExportOptions((o) => ({ ...o, format: v as ExportOptions['format'] }))}
+                options={[
+                  { value: 'mp4', label: 'MP4 (H.264)' },
+                  { value: 'mov', label: 'MOV (QuickTime)' },
+                  { value: 'webm', label: 'WebM (VP9)' },
+                ]}
+              />
+
+              <label className="flex items-center gap-2 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={options.enhanceAudio}
+                  onChange={(e) => setExportOptions((o) => ({ ...o, enhanceAudio: e.target.checked }))}
+                  className="w-4 h-4 rounded bg-editor-surface border-editor-border accent-editor-accent"
+                />
+                <span className="text-xs">Enhance audio (Studio Sound)</span>
+              </label>
+
+              <BackgroundRemovalControls
+                value={options.backgroundRemoval}
+                capabilities={backgroundCapabilities}
+                onChange={(backgroundRemoval) => setExportOptions((o) => ({ ...o, backgroundRemoval }))}
+              />
+
+              {options.captions === 'burn-in' && options.captionStyle && (
+                <CaptionStyleControls
+                  value={options.captionStyle}
+                  onChange={(captionStyle) => setExportOptions((o) => ({ ...o, captionStyle }))}
+                />
+              )}
+
+              {options.mode === 'fast' && !hasCuts && (
+                <p className="text-[10px] text-editor-text-muted text-center">
+                  Fast mode copies compatible streams. Framing, audio edits and burn-in require encoding.
+                </p>
+              )}
+              {options.mode === 'fast' && hasCuts && (
+                <div className="flex items-start gap-1.5 p-2 bg-editor-accent/10 rounded text-[10px] text-editor-accent">
+                  <Info className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                  <span>
+                    This edit will re-encode automatically to keep word cuts precise.
+                  </span>
+                </div>
+              )}
+              {options.aspectRatio !== 'source' && (
+                <div className="flex items-start gap-1.5 p-2 bg-editor-accent/10 rounded text-[10px] text-editor-accent">
+                  <Info className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                  <span>
+                    Social presets crop the source into the selected frame. Use reframe to keep off-center
+                    subjects inside the safe area.
+                  </span>
+                </div>
+              )}
+              {options.backgroundRemoval?.enabled && !backgroundCapabilities?.available && (
+                <div className="flex items-start gap-1.5 p-2 bg-editor-warning/10 rounded text-[10px] text-editor-warning">
+                  <Info className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                  <span>
+                    Background removal needs local MediaPipe and OpenCV installed in the backend environment.
+                  </span>
+                </div>
+              )}
+            </div>}
+          </>
+        )}
+        {window.electronAPI && <p className="text-xs leading-5 text-editor-text-muted">Existing files are kept. Duplicate names get a number.</p>}
+        <button
+          type="button"
+          onClick={() => setShowExportChecks((current) => !current)}
+          aria-expanded={showExportChecks}
+          aria-controls="export-checks"
+          className="w-full rounded border border-editor-border bg-editor-surface px-3 py-2 text-left text-xs text-editor-text-muted hover:text-editor-text"
+        >
+          {showExportChecks ? 'Hide export checks' : 'Export checks'}
+        </button>
+
+        {showExportChecks && <div id="export-checks" className="grid grid-cols-2 gap-2 rounded border border-editor-border bg-editor-surface p-2">
+          {preflight.items.map((item) => (
+            <div key={item.label} className="min-w-0 rounded bg-editor-bg px-2 py-1.5">
+              <div className="flex items-center gap-1 text-[10px] font-medium text-editor-text-muted">
+                {item.state === 'ready' ? (
+                  <CheckCircle2 className="h-3 w-3 shrink-0 text-editor-success" />
+                ) : (
+                  <AlertTriangle className={`h-3 w-3 shrink-0 ${item.state === 'blocked' ? 'text-editor-danger' : 'text-editor-warning'}`} />
                 )}
-                {(exportPath || exportDirectory || exportHistory.length > 0) && (
-                  <button
-                    onClick={revealExportDirectory}
-                    className="rounded bg-editor-border px-2 py-1 text-[10px] text-editor-text-muted hover:bg-editor-bg"
-                  >
-                    Reveal
-                  </button>
-                )}
+                {item.label}
+              </div>
+              <div className="mt-0.5 truncate text-[10px] text-editor-text" title={item.detail}>{item.detail}</div>
+            </div>
+          ))}
+        </div>}
+
+        {exportHistory.length > 0 && window.electronAPI && (
+          <details className="rounded border border-editor-border bg-editor-surface p-2 text-[10px] text-editor-text-muted">
+            <summary className="cursor-pointer text-editor-text">Export history</summary>
+            <div className="mt-2 flex items-center justify-between gap-2">
+              <span>{exportHistory.length} recent export{exportHistory.length === 1 ? '' : 's'}</span>
+              <button
+                onClick={clearExportHistory}
+                className="rounded bg-editor-border px-2 py-1 text-[10px] text-editor-text-muted hover:bg-editor-bg"
+              >
+                Clear
+              </button>
+            </div>
+            <div className="mt-2 space-y-1">
+              {exportHistory.map((item) => (
+                <div key={`${item.outputPath}-${item.exportedAt}`} className="flex items-center justify-between gap-2 rounded bg-editor-bg px-2 py-1">
+                  <div className="min-w-0">
+                    <div className="truncate text-editor-text">{getDownloadFilename(item.outputPath, 'Export')}</div>
+                    <div>{new Date(item.exportedAt).toLocaleString()} · {item.preset} · {item.format.toUpperCase()}</div>
+                  </div>
+                  <div className="flex shrink-0 gap-1">
+                    <button
+                      onClick={() => openPath(item.outputPath)}
+                      className="rounded bg-editor-border px-2 py-1 text-[10px] text-editor-text-muted hover:bg-editor-surface"
+                    >
+                      Open
+                    </button>
+                    <button
+                      onClick={() => revealPath(item.outputPath)}
+                      className="rounded bg-editor-border px-2 py-1 text-[10px] text-editor-text-muted hover:bg-editor-surface"
+                    >
+                      Reveal
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </details>
+        )}
+
+        {exportLogs.length > 0 && (
+          <details className="rounded border border-editor-border bg-editor-surface p-2 text-[10px] text-editor-text-muted">
+            <summary className="cursor-pointer text-editor-text">Job log</summary>
+            <div className="mt-2 max-h-32 space-y-1 overflow-y-auto">
+              {exportLogs.slice(-8).map((entry, index) => (
+                <div key={`${entry.time}-${index}`} className="break-words">
+                  {new Date(entry.time).toLocaleTimeString()} - {entry.message}
+                </div>
+              ))}
+            </div>
+          </details>
+        )}
+
+      </div>
+      <div className="full-export-footer">
+        {isExporting && (
+          <div className="space-y-1">
+            <div className="h-1.5 rounded-full bg-editor-border overflow-hidden">
+              <div
+                className="h-full rounded-full bg-editor-accent transition-all"
+                style={{ width: `${Math.max(4, Math.min(100, exportProgress))}%` }}
+              />
+            </div>
+            <p className="text-[10px] text-editor-text-muted text-center">
+              {exportMessage || 'Exporting'}
+            </p>
+          </div>
+        )}
+
+        {visibleExportError && (
+          <div role="alert" className="space-y-2 rounded bg-editor-danger/10 border border-editor-danger/30 p-2 text-[11px] text-editor-danger">
+            <div>{visibleExportError}</div>
+            {canRetryExport && (
+              <button
+                onClick={retryExport}
+                className="rounded bg-editor-danger/20 px-2 py-1 text-[10px] text-editor-danger hover:bg-editor-danger/30"
+              >
+                Retry export
+              </button>
+            )}
+            {!audioOnly && options.mode === 'fast' && (
+              <button
+                onClick={retryWithReencode}
+                className="ml-2 rounded bg-editor-accent/20 px-2 py-1 text-[10px] text-editor-accent hover:bg-editor-accent/30"
+              >
+                Retry with Re-encode
+              </button>
+            )}
+          </div>
+        )}
+
+        {exportResult && (
+          <div role="status" className="space-y-1 rounded bg-editor-success/10 border border-editor-success/30 p-2 text-[11px] text-editor-success">
+            <div>Exported to {exportResult.outputPath}</div>
+            {exportResult.srtPath && <div>Captions saved to {exportResult.srtPath}</div>}
+            {window.electronAPI && (
+              <div className="flex flex-wrap gap-1">
                 <button
-                  onClick={chooseExportPath}
-                  className="flex items-center gap-1 rounded bg-editor-border px-2 py-1 text-[10px] text-editor-text-muted hover:bg-editor-bg"
+                  onClick={() => openPath(exportResult.outputPath)}
+                  className="inline-flex items-center gap-1 rounded bg-editor-success/20 px-2 py-1 text-[10px] text-editor-success hover:bg-editor-success/30"
                 >
-                  <Download className="h-3 w-3" />
-                  Save as
+                  <ExternalLink className="h-3 w-3" />
+                  Open file
                 </button>
                 <button
-                  onClick={chooseExportDirectory}
-                  className="flex items-center gap-1 rounded bg-editor-border px-2 py-1 text-[10px] text-editor-text-muted hover:bg-editor-bg"
-                  title="Choose an export folder and auto-name files"
+                  onClick={() => revealPath(exportResult.outputPath)}
+                  className="inline-flex items-center gap-1 rounded bg-editor-success/20 px-2 py-1 text-[10px] text-editor-success hover:bg-editor-success/30"
                 >
                   <FolderOpen className="h-3 w-3" />
-                  Folder
+                  Reveal in Finder
                 </button>
               </div>
-            </div>
-          </div>
-        ) : (
-          <div className="rounded border border-editor-border bg-editor-surface px-3 py-2 text-[11px] text-editor-text-muted">
-            Browser download after the local render completes.
+            )}
+            {exportResult.downloadUrl && !window.electronAPI && (
+              <a
+                href={exportResult.downloadUrl}
+                download={getDownloadFilename(exportResult.outputPath, `scriptcut_export.${options.format}`)}
+                className="inline-flex rounded bg-editor-success/20 px-2 py-1 text-[10px] text-editor-success hover:bg-editor-success/30"
+              >
+                Download {exportResult.outputPath.toLowerCase().endsWith('.wav') ? 'audio' : 'video'}
+              </a>
+            )}
+            {exportResult.srtDownloadUrl && !window.electronAPI && (
+              <a
+                href={exportResult.srtDownloadUrl}
+                download={getDownloadFilename(exportResult.srtPath || '', 'scriptcut_export.srt')}
+                className="ml-2 inline-flex rounded bg-editor-success/20 px-2 py-1 text-[10px] text-editor-success hover:bg-editor-success/30"
+              >
+                Download captions
+              </a>
+            )}
+            {exportResult.warnings.map((warning) => (
+              <div key={warning} className="text-editor-warning">
+                {warning}
+              </div>
+            ))}
           </div>
         )}
-      </fieldset>
 
-      {/* Captions */}
-      <SelectField
-        label="Captions"
-        value={options.captions}
-        onChange={(v) => setExportOptions((o) => ({ ...o, captions: v as ExportOptions['captions'] }))}
-        options={[
-          { value: 'none', label: 'No captions' },
-          {
-            value: 'burn-in',
-            label: systemChecks?.checks?.captions?.ok === false
-              ? 'On video (SRT fallback on this computer)'
-              : 'On video',
-          },
-          { value: 'sidecar', label: 'Separate SRT' },
-        ]}
-      />
-
-      {/* Export button */}
-      <div className="grid grid-cols-[1fr_auto] gap-2">
-        <button
-          onClick={handleExport}
-          disabled={isExporting || !preflight.ready}
-          className="flex items-center justify-center gap-2 px-4 py-3 bg-editor-accent hover:bg-editor-accent-hover disabled:opacity-50 rounded-lg text-sm font-semibold transition-colors"
-        >
-          {isExporting ? (
-            <>
-              <Loader2 className="w-4 h-4 animate-spin" />
-              Exporting... {Math.round(exportProgress)}%
-            </>
-          ) : (
-            <>
-              <Download className="w-4 h-4" />
-              Export Video
-            </>
-          )}
-        </button>
-        {isExporting && exportJobId && (
+        {/* Export button */}
+        <div className="flex gap-2">
           <button
-            onClick={cancelExport}
-            disabled={exportJobStatus === 'canceling'}
-            className="flex items-center justify-center px-3 py-3 bg-editor-border text-editor-text-muted hover:bg-editor-surface rounded-lg transition-colors"
-            title={exportJobStatus === 'canceling' ? 'Cancel requested' : 'Cancel export'}
+            onClick={handleExport}
+            disabled={isExporting || !preflight.ready}
+            className="flex flex-1 items-center justify-center gap-2 px-4 py-3 bg-editor-accent hover:bg-editor-accent-hover disabled:opacity-50 rounded-lg text-sm font-semibold transition-colors"
           >
-            <X className="w-4 h-4" />
+            {isExporting ? (
+              <>
+                <Loader2 className="w-4 h-4 animate-spin" />
+                Exporting... {Math.round(exportProgress)}%
+              </>
+            ) : (
+              <>
+                <Download className="w-4 h-4" />
+                {audioOnly ? 'Export WAV' : 'Export Video'}
+              </>
+            )}
           </button>
-        )}
+          {isExporting && exportJobId && (
+            <button
+              onClick={cancelExport}
+              disabled={exportJobStatus === 'canceling'}
+              className="flex items-center justify-center px-3 py-3 bg-editor-border text-editor-text-muted hover:bg-editor-surface rounded-lg transition-colors"
+              title={exportJobStatus === 'canceling' ? 'Cancel requested' : 'Cancel export'}
+            >
+              <X className="w-4 h-4" />
+            </button>
+          )}
+        </div>
+
       </div>
-
-      <button
-        type="button"
-        onClick={() => setShowAdvancedExport((current) => !current)}
-        aria-expanded={showAdvancedExport}
-        aria-controls="advanced-export-settings"
-        className="w-full rounded border border-editor-border bg-editor-surface px-3 py-2 text-left text-xs font-medium text-editor-text-muted hover:text-editor-text"
-      >
-        {showAdvancedExport ? 'Hide advanced export settings' : 'Advanced export settings'}
-      </button>
-
-      {showAdvancedExport && <div id="advanced-export-settings" className="space-y-4" aria-label="Advanced export settings">
-        <fieldset className="space-y-2">
-          <legend className="text-xs text-editor-text-muted font-medium">Creator Templates</legend>
-          <div className="grid grid-cols-1 gap-2">
-            {CREATOR_TEMPLATES.map((template) => (
-              <button
-                key={template.id}
-                onClick={() => applyCreatorTemplate(template.id)}
-                className="flex items-center justify-between gap-3 rounded border border-editor-border bg-editor-surface px-3 py-2 text-left hover:border-editor-accent/60"
-              >
-                <span className="min-w-0">
-                  <span className="block text-xs font-medium text-editor-text">{template.title}</span>
-                  <span className="block truncate text-[10px] text-editor-text-muted">{template.desc}</span>
-                </span>
-                <RotateCcw className="h-3.5 w-3.5 shrink-0 text-editor-text-muted" />
-              </button>
-            ))}
-          </div>
-        </fieldset>
-
-        <fieldset className="space-y-2">
-          <legend className="text-xs text-editor-text-muted font-medium">Export Mode</legend>
-          <div className="grid grid-cols-2 gap-2">
-            <ModeCard
-              active={options.mode === 'fast'}
-              onClick={() => {
-                setPreviewAspectRatio('source');
-                setExportOptions((o) => ({ ...o, mode: 'fast', preset: 'source', aspectRatio: 'source' }));
-              }}
-              icon={<Zap className="w-4 h-4" />}
-              title="Fast"
-              desc="Stream copy, seconds"
-            />
-            <ModeCard
-              active={options.mode === 'reencode'}
-              onClick={() => setExportOptions((o) => ({ ...o, mode: 'reencode' }))}
-              icon={<Cog className="w-4 h-4" />}
-              title="Re-encode"
-              desc="Custom quality, slower"
-            />
-          </div>
-        </fieldset>
-
-        {options.mode === 'reencode' && (
-          <SelectField
-            label="Resolution"
-            value={options.resolution}
-            onChange={(v) => setExportOptions((o) => ({ ...o, resolution: v as ExportOptions['resolution'] }))}
-            options={[
-              { value: '720p', label: '720p (HD)' },
-              { value: '1080p', label: '1080p (Full HD)' },
-              { value: '4k', label: '4K (Ultra HD)' },
-            ]}
-          />
-        )}
-
-        {options.aspectRatio !== 'source' && (
-          <ReframeControls
-            value={options.reframe}
-            onChange={(reframe) => setExportOptions((o) => ({ ...o, reframe }))}
-          />
-        )}
-
-        <SelectField
-          label="Format"
-          value={options.format}
-          onChange={(v) => setExportOptions((o) => ({ ...o, format: v as ExportOptions['format'] }))}
-          options={[
-            { value: 'mp4', label: 'MP4 (H.264)' },
-            { value: 'mov', label: 'MOV (QuickTime)' },
-            { value: 'webm', label: 'WebM (VP9)' },
-          ]}
-        />
-
-        <label className="flex items-center gap-2 cursor-pointer">
-          <input
-            type="checkbox"
-            checked={options.enhanceAudio}
-            onChange={(e) => setExportOptions((o) => ({ ...o, enhanceAudio: e.target.checked }))}
-            className="w-4 h-4 rounded bg-editor-surface border-editor-border accent-editor-accent"
-          />
-          <span className="text-xs">Enhance audio (Studio Sound)</span>
-        </label>
-
-        <BackgroundRemovalControls
-          value={options.backgroundRemoval}
-          capabilities={backgroundCapabilities}
-          onChange={(backgroundRemoval) => setExportOptions((o) => ({ ...o, backgroundRemoval }))}
-        />
-
-        {options.captions === 'burn-in' && options.captionStyle && (
-          <CaptionStyleControls
-            value={options.captionStyle}
-            onChange={(captionStyle) => setExportOptions((o) => ({ ...o, captionStyle }))}
-          />
-        )}
-
-        {options.mode === 'fast' && !hasCuts && (
-          <p className="text-[10px] text-editor-text-muted text-center">
-            Fast mode uses stream copy &mdash; no quality loss, exports in seconds.
-          </p>
-        )}
-        {options.mode === 'fast' && hasCuts && (
-          <div className="flex items-start gap-1.5 p-2 bg-editor-accent/10 rounded text-[10px] text-editor-accent">
-            <Info className="w-3.5 h-3.5 shrink-0 mt-0.5" />
-            <span>
-              Word-level cuts require re-encoding for frame-accurate output. Export will
-              automatically use re-encode mode. This takes longer but ensures your cuts are precise.
-            </span>
-          </div>
-        )}
-        {options.aspectRatio !== 'source' && (
-          <div className="flex items-start gap-1.5 p-2 bg-editor-accent/10 rounded text-[10px] text-editor-accent">
-            <Info className="w-3.5 h-3.5 shrink-0 mt-0.5" />
-            <span>
-              Social presets crop the source into the selected frame. Use reframe to keep off-center
-              subjects inside the safe area.
-            </span>
-          </div>
-        )}
-        {options.backgroundRemoval?.enabled && !backgroundCapabilities?.available && (
-          <div className="flex items-start gap-1.5 p-2 bg-editor-warning/10 rounded text-[10px] text-editor-warning">
-            <Info className="w-3.5 h-3.5 shrink-0 mt-0.5" />
-            <span>
-              Background removal needs local MediaPipe and OpenCV installed in the backend environment.
-            </span>
-          </div>
-        )}
-      </div>}
-
-      {isExporting && (
-        <div className="space-y-1">
-          <div className="h-1.5 rounded-full bg-editor-border overflow-hidden">
-            <div
-              className="h-full rounded-full bg-editor-accent transition-all"
-              style={{ width: `${Math.max(4, Math.min(100, exportProgress))}%` }}
-            />
-          </div>
-          <p className="text-[10px] text-editor-text-muted text-center">
-            {exportMessage || 'Exporting'}
-          </p>
-        </div>
-      )}
-
-      {visibleExportError && (
-        <div className="space-y-2 rounded bg-editor-danger/10 border border-editor-danger/30 p-2 text-[11px] text-editor-danger">
-          <div>{visibleExportError}</div>
-          {canRetryExport && (
-            <button
-              onClick={retryExport}
-              className="rounded bg-editor-danger/20 px-2 py-1 text-[10px] text-editor-danger hover:bg-editor-danger/30"
-            >
-              Retry export
-            </button>
-          )}
-          {options.mode === 'fast' && (
-            <button
-              onClick={retryWithReencode}
-              className="ml-2 rounded bg-editor-accent/20 px-2 py-1 text-[10px] text-editor-accent hover:bg-editor-accent/30"
-            >
-              Retry with Re-encode
-            </button>
-          )}
-        </div>
-      )}
-
-      {exportResult && (
-        <div className="space-y-1 rounded bg-editor-success/10 border border-editor-success/30 p-2 text-[11px] text-editor-success">
-          <div>Exported to {exportResult.outputPath}</div>
-          {exportResult.srtPath && <div>Captions saved to {exportResult.srtPath}</div>}
-          {window.electronAPI && (
-            <div className="flex flex-wrap gap-1">
-              <button
-                onClick={() => openPath(exportResult.outputPath)}
-                className="inline-flex items-center gap-1 rounded bg-editor-success/20 px-2 py-1 text-[10px] text-editor-success hover:bg-editor-success/30"
-              >
-                <ExternalLink className="h-3 w-3" />
-                Open file
-              </button>
-              <button
-                onClick={() => revealPath(exportResult.outputPath)}
-                className="inline-flex items-center gap-1 rounded bg-editor-success/20 px-2 py-1 text-[10px] text-editor-success hover:bg-editor-success/30"
-              >
-                <FolderOpen className="h-3 w-3" />
-                Reveal in Finder
-              </button>
-            </div>
-          )}
-          {exportResult.downloadUrl && !window.electronAPI && (
-            <a
-              href={exportResult.downloadUrl}
-              download={getDownloadFilename(exportResult.outputPath, `scriptcut_export.${options.format}`)}
-              className="inline-flex rounded bg-editor-success/20 px-2 py-1 text-[10px] text-editor-success hover:bg-editor-success/30"
-            >
-              Download video
-            </a>
-          )}
-          {exportResult.srtDownloadUrl && !window.electronAPI && (
-            <a
-              href={exportResult.srtDownloadUrl}
-              download={getDownloadFilename(exportResult.srtPath || '', 'scriptcut_export.srt')}
-              className="ml-2 inline-flex rounded bg-editor-success/20 px-2 py-1 text-[10px] text-editor-success hover:bg-editor-success/30"
-            >
-              Download captions
-            </a>
-          )}
-          {exportResult.warnings.map((warning) => (
-            <div key={warning} className="text-editor-warning">
-              {warning}
-            </div>
-          ))}
-        </div>
-      )}
-
-      {exportHistory.length > 0 && window.electronAPI && (
-        <details className="rounded border border-editor-border bg-editor-surface p-2 text-[10px] text-editor-text-muted">
-          <summary className="cursor-pointer text-editor-text">Export history</summary>
-          <div className="mt-2 flex items-center justify-between gap-2">
-            <span>{exportHistory.length} recent export{exportHistory.length === 1 ? '' : 's'}</span>
-            <button
-              onClick={clearExportHistory}
-              className="rounded bg-editor-border px-2 py-1 text-[10px] text-editor-text-muted hover:bg-editor-bg"
-            >
-              Clear
-            </button>
-          </div>
-          <div className="mt-2 space-y-1">
-            {exportHistory.map((item) => (
-              <div key={`${item.outputPath}-${item.exportedAt}`} className="flex items-center justify-between gap-2 rounded bg-editor-bg px-2 py-1">
-                <div className="min-w-0">
-                  <div className="truncate text-editor-text">{getDownloadFilename(item.outputPath, 'Export')}</div>
-                  <div>{new Date(item.exportedAt).toLocaleString()} · {item.preset} · {item.format.toUpperCase()}</div>
-                </div>
-                <div className="flex shrink-0 gap-1">
-                  <button
-                    onClick={() => openPath(item.outputPath)}
-                    className="rounded bg-editor-border px-2 py-1 text-[10px] text-editor-text-muted hover:bg-editor-surface"
-                  >
-                    Open
-                  </button>
-                  <button
-                    onClick={() => revealPath(item.outputPath)}
-                    className="rounded bg-editor-border px-2 py-1 text-[10px] text-editor-text-muted hover:bg-editor-surface"
-                  >
-                    Reveal
-                  </button>
-                </div>
-              </div>
-            ))}
-          </div>
-        </details>
-      )}
-
-      {exportLogs.length > 0 && (
-        <details className="rounded border border-editor-border bg-editor-surface p-2 text-[10px] text-editor-text-muted">
-          <summary className="cursor-pointer text-editor-text">Job log</summary>
-          <div className="mt-2 max-h-32 space-y-1 overflow-y-auto">
-            {exportLogs.slice(-8).map((entry, index) => (
-              <div key={`${entry.time}-${index}`} className="break-words">
-                {new Date(entry.time).toLocaleTimeString()} - {entry.message}
-              </div>
-            ))}
-          </div>
-        </details>
-      )}
-
     </div>
   );
 }
@@ -1470,7 +1453,8 @@ function ModeCard({
   return (
     <button
       onClick={onClick}
-      className={`flex flex-col items-center gap-1 p-3 rounded-lg border-2 transition-colors ${
+      aria-pressed={active}
+      className={`export-mode transition-colors ${
         active
           ? 'border-editor-accent bg-editor-accent/10'
           : 'border-editor-border hover:border-editor-text-muted'
@@ -1498,6 +1482,7 @@ function SelectField({
     <div className="space-y-1">
       <label className="text-xs text-editor-text-muted font-medium">{label}</label>
       <select
+        aria-label={label}
         value={value}
         onChange={(e) => onChange(e.target.value)}
         className="w-full px-3 py-2 bg-editor-surface border border-editor-border rounded-lg text-xs text-editor-text focus:outline-none focus:border-editor-accent"

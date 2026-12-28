@@ -76,7 +76,8 @@ assert.match(transcript, /searchMatches\.length === 0 \? '0 results'/);
 assert.match(status, /aria-expanded=\{showOptions\}/);
 assert.match(status, /aria-controls="transcription-options"/);
 assert.match(status, /id="transcription-options"/);
-assert.match(waveform, /Waveform unavailable/);
+assert.match(readSource('../src/hooks/useWaveformData.ts'), /Waveform unavailable/);
+assert.match(waveform, /\{audioError\}/);
 assert.match(waveform, /couldn’t draw the audio waveform/);
 assert.match(waveform, /You can still edit with the transcript and video preview/);
 assert.match(waveform, /aria-label=\{followPlayhead \? 'Stop following playhead' : 'Follow playhead'\}/);
@@ -102,7 +103,7 @@ assert.match(recentProjectBody, /removeRecentProject\(project\.path\)/);
 assert.match(recentProjectBody, /refreshRecentProjects\(\)/);
 assert.match(recentProjectBody, /getCreatorErrorPresentation\('recent-project', err\)/);
 assert.doesNotMatch(recentProjectBody, /setRecoveryError/);
-assert.match(app, /const handleLoadProject = async \(\) => \{\s*if \(!IS_ELECTRON\) return;\s*setCreatorNotice\(null\)/);
+assert.match(app, /const handleLoadProject = async \(\) => \{\s*if \(!IS_ELECTRON \|\| openingMedia \|\| isOpeningSample\) return;\s*setOpeningMedia\(true\);\s*setCreatorNotice\(null\)/);
 assert.match(app, /const handleSaveProject = async \(\) => \{\s*setCreatorNotice\(null\)/);
 
 function loadTsModule(relativePath) {

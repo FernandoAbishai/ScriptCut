@@ -4,14 +4,17 @@ import logging
 import tempfile
 import os
 import math
+from pathlib import Path
+from uuid import uuid4
 from typing import List, Literal, Optional
 
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
 from file_access import issue_file_capability
-from services.video_editor import export_stream_copy, export_reencode, export_reencode_with_subs, supports_ass_subtitles
+from services.video_editor import export_stream_copy, export_reencode, export_reencode_with_subs, export_wav, supports_ass_subtitles
 from services.audio_cleaner import clean_audio
+from services.export_delivery import chapter_metadata, deliver_render, embed_chapters
 from services.caption_generator import (
     generate_ass,
     generate_srt,
@@ -19,7 +22,7 @@ from services.caption_generator import (
     save_captions,
 )
 from services.background_removal import remove_background_on_export
-from utils.ffmpeg import find_ffmpeg
+from utils.ffmpeg import encoded_audio_args, find_ffmpeg
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -45,6 +48,7 @@ class AudioEditRangeModel(SegmentModel):
 
 class ExportWordModel(BaseModel):
     word: str
+    speaker: str | None = None
     start: float
     end: float
     confidence: float = 0.0
@@ -75,6 +79,11 @@ class ReframeModel(BaseModel):
     y: float = Field(default=50, ge=0, le=100)
 
 
+class ChapterMarker(BaseModel):
+    start_ms: int = Field(ge=0)
+    title: str = Field(min_length=1, max_length=100)
+
+
 class ExportRequest(BaseModel):
     input_path: str
     output_path: Optional[str] = None
@@ -92,6 +101,7 @@ class ExportRequest(BaseModel):
     words: Optional[List[ExportWordModel]] = None
     word_timeline: Literal["source", "export"] = "source"
     deleted_indices: Optional[List[int]] = None
+    chapters: List[ChapterMarker] = Field(default_factory=list)
 
 
 def _preflight_export(req: ExportRequest) -> None:
@@ -112,11 +122,16 @@ def _preflight_export(req: ExportRequest) -> None:
         if segment.end <= segment.start:
             raise ValueError(f"Export segment {index} must end after it starts")
 
+    if req.format == "wav" and (req.chapters or req.captions != "none" or req.enhanceAudio
+                                 or (req.backgroundRemoval and req.backgroundRemoval.enabled)):
+        raise ValueError("WAV exports support transcript cuts and audio edits only.")
     if req.output_path:
         output_path = os.path.abspath(req.output_path)
-        if output_path == input_path:
+        if output_path == input_path or (os.path.exists(output_path) and os.path.samefile(input_path, output_path)):
             raise ValueError("Output path cannot overwrite the source media file")
 
+        if os.path.islink(output_path) or (os.path.exists(output_path) and not os.path.isfile(output_path)):
+            raise ValueError("Choose a regular file for the export destination.")
         output_dir = os.path.dirname(output_path) or os.getcwd()
         if not os.path.isdir(output_dir):
             raise ValueError(f"Export destination folder does not exist: {output_dir}")
@@ -124,24 +139,19 @@ def _preflight_export(req: ExportRequest) -> None:
             raise ValueError(f"Export destination folder is not writable: {output_dir}")
 
         suffix = os.path.splitext(output_path)[1].lower().lstrip(".")
-        if suffix and suffix not in {"mp4", "mov", "webm"}:
-            raise ValueError("Export output must use .mp4, .mov, or .webm")
+        if suffix not in {"mp4", "mov", "webm", "wav"}:
+            raise ValueError("Export output must use .mp4, .mov, .webm or .wav")
+        if (suffix == "wav") != (req.format == "wav"):
+            raise ValueError("Choose the WAV format and a .wav filename together.")
 
 
 def _default_export_path(input_path: str, format_hint: str) -> str:
-    suffix = f".{format_hint if format_hint in {'mp4', 'mov', 'webm'} else 'mp4'}"
+    suffix = f".{format_hint if format_hint in {'mp4', 'mov', 'webm', 'wav'} else 'mp4'}"
     temp_dir = os.path.join(tempfile.gettempdir(), "scriptcut_exports")
     os.makedirs(temp_dir, exist_ok=True)
     stem = os.path.splitext(os.path.basename(input_path))[0] or "scriptcut_export"
     safe_stem = "".join(ch if ch.isalnum() or ch in {"-", "_"} else "_" for ch in stem).strip("_")
-    output = tempfile.NamedTemporaryFile(
-        prefix=f"{safe_stem or 'scriptcut_export'}_",
-        suffix=suffix,
-        dir=temp_dir,
-        delete=False,
-    )
-    output.close()
-    return output.name
+    return os.path.join(temp_dir, f"{safe_stem or 'scriptcut_export'}_{uuid4().hex}{suffix}")
 
 
 def _mux_audio(video_path: str, audio_path: str, output_path: str) -> str:
@@ -152,6 +162,7 @@ def _mux_audio(video_path: str, audio_path: str, output_path: str) -> str:
         "-i", video_path,
         "-i", audio_path,
         "-c:v", "copy",
+        *encoded_audio_args(Path(output_path).suffix.lower().lstrip(".")),
         "-map", "0:v:0",
         "-map", "1:a:0",
         "-shortest",
@@ -168,18 +179,21 @@ def run_export(req: ExportRequest, progress_callback=None):
         if progress_callback:
             progress_callback(percent, message)
 
-    try:
-        progress(5, "Preparing export")
-        _preflight_export(req)
-        if not req.output_path:
-            req.output_path = _default_export_path(req.input_path, req.format)
-        segments = [{"start": s.start, "end": s.end} for s in req.keep_segments]
+    progress(5, "Preparing export")
+    _preflight_export(req)
+    destination = Path(req.output_path or _default_export_path(req.input_path, req.format)).absolute()
+    segments = [{"start": s.start, "end": s.end} for s in req.keep_segments]
+    metadata = chapter_metadata(
+        [(item.start_ms, item.title) for item in req.chapters],
+        round(sum(item.end - item.start for item in req.keep_segments) * 1000),
+    ) if req.chapters else None
+
+    with tempfile.TemporaryDirectory(prefix=".scriptcut-render-", dir=destination.parent) as staging:
+        render_path = str(Path(staging) / ("render" + destination.suffix))
         warnings = []
 
-        if not segments:
-            raise ValueError("No segments to export")
-
-        use_stream_copy = req.mode == "fast" and len(segments) == 1
+        container = destination.suffix.lower().lstrip(".")
+        use_stream_copy = req.mode == "fast" and len(segments) == 1 and container != "webm"
         words_dicts = [w.model_dump() for w in req.words] if req.words else []
         deleted_set = set(req.deleted_indices or [])
         muted_ranges = [{"start": r.start, "end": r.end, "kind": r.kind} for r in req.muted_ranges]
@@ -221,17 +235,19 @@ def run_export(req: ExportRequest, progress_callback=None):
             ass_path = tmp.name
 
         try:
-            progress(25, "Rendering video")
-            if use_stream_copy:
-                output = export_stream_copy(req.input_path, req.output_path, segments, progress_callback=progress_callback)
+            progress(25, "Rendering audio" if container == "wav" else "Rendering video")
+            if container == "wav":
+                output = export_wav(req.input_path, render_path, segments, muted_ranges, progress_callback)
+            elif use_stream_copy:
+                output = export_stream_copy(req.input_path, render_path, segments, progress_callback=progress_callback)
             elif ass_path:
                 output = export_reencode_with_subs(
                     req.input_path,
-                    req.output_path,
+                    render_path,
                     segments,
                     ass_path,
                     resolution=req.resolution,
-                    format_hint=req.format,
+                    format_hint=container,
                     aspect_ratio=req.aspectRatio,
                     reframe=req.reframe.model_dump() if req.reframe else None,
                     muted_ranges=muted_ranges,
@@ -240,10 +256,10 @@ def run_export(req: ExportRequest, progress_callback=None):
             else:
                 output = export_reencode(
                     req.input_path,
-                    req.output_path,
+                    render_path,
                     segments,
                     resolution=req.resolution,
-                    format_hint=req.format,
+                    format_hint=container,
                     aspect_ratio=req.aspectRatio,
                     reframe=req.reframe.model_dump() if req.reframe else None,
                     muted_ranges=muted_ranges,
@@ -256,7 +272,7 @@ def run_export(req: ExportRequest, progress_callback=None):
         # Background removal runs after the edited render so cuts, crops, captions, and mutes are preserved.
         if req.backgroundRemoval and req.backgroundRemoval.enabled:
             progress(72, "Removing background")
-            background_output = output + ".bg.mp4"
+            background_output = str(Path(staging) / ("background" + destination.suffix))
             replacement_value = req.backgroundRemoval.imagePath or req.backgroundRemoval.color
 
             def background_progress(percent: int):
@@ -290,7 +306,7 @@ def run_export(req: ExportRequest, progress_callback=None):
                 cleaned_audio = os.path.join(tmp_dir, "cleaned.wav")
                 clean_audio(output, cleaned_audio)
 
-                muxed_path = output + ".muxed.mp4"
+                muxed_path = str(Path(staging) / ("enhanced" + destination.suffix))
                 _mux_audio(output, cleaned_audio, muxed_path)
 
                 os.replace(muxed_path, output)
@@ -314,10 +330,23 @@ def run_export(req: ExportRequest, progress_callback=None):
             progress(88, "Writing sidecar captions")
             words_per_line = req.captionStyle.wordsPerLine if req.captionStyle else 8
             srt_content = generate_srt(caption_words, words_per_line=words_per_line)
-            srt_path = req.output_path.rsplit(".", 1)[0] + ".srt"
+            srt_path = str(Path(staging) / "render.srt")
             save_captions(srt_content, srt_path)
             logger.info(f"Sidecar SRT saved to {srt_path}")
 
+        final_render = Path(output)
+        if metadata:
+            progress(92, "Embedding chapters")
+            final_render = embed_chapters(final_render, metadata, progress_callback)
+        progress(97, "Finishing export")
+        begin_commit = getattr(progress_callback, "begin_commit", None)
+        if begin_commit:
+            begin_commit()
+        delivered, subtitle = deliver_render(final_render, Path(srt_path) if srt_path else None, destination)
+        if delivered != destination:
+            warnings.append(f"An earlier file uses that name. Saved this export as {delivered.name}.")
+        output = str(delivered)
+        srt_path = str(subtitle) if subtitle else None
         _output_canonical, output_capability = issue_file_capability(output)
         result = {
             "status": "ok",
@@ -333,9 +362,6 @@ def run_export(req: ExportRequest, progress_callback=None):
             result["warnings"] = warnings
         progress(100, "Export complete")
         return result
-
-    except Exception:
-        raise
 
 
 @router.post("/export")

@@ -26,6 +26,7 @@ const {
   getClipTranscript,
   getClipDraftReadinessScore,
   buildClipExportCaptionWords,
+  getClipExcludedIndices,
   getClipExportSegments,
   getWordIndicesForClip,
   invalidateClipDraftsForTimelineChange,
@@ -132,6 +133,11 @@ const trimmed = normalizeClipDraftRange(draft, { startTime: 0.65, endTime: 1.2 }
 assert.equal(trimmed.startWordIndex, 1);
 assert.equal(trimmed.endWordIndex, 3);
 assert.equal(getClipTranscript(words, trimmed), 'is the hook');
+const exact = normalizeClipDraftRange(draft, { startTime: 0.4, endTime: 1 }, words);
+assert.equal(getClipTranscript(words, exact), 'is the', 'adjacent words fall outside an exact trim');
+const clamped = normalizeClipDraftRange(draft, { startTime: 2, endTime: 1000 }, words, 1.6);
+assert.equal(clamped.endTime, 1.6);
+assert.equal(clamped.startTime, 1.35);
 
 assert.deepEqual(getWordIndicesForClip(words, { startWordIndex: -4, endWordIndex: 99 }), [0, 1, 2, 3]);
 assert.equal(validateClipDraftForExport({ ...draft, title: '' }, words, '/tmp/video.mp4').ready, false);
@@ -168,6 +174,18 @@ assert.deepEqual(
 assert.deepEqual(
   buildClipExportCaptionWords(words, draft, clipSegments, new Set([3])),
   [{ word: 'This', start: 0, end: 0.4, confidence: 1 }],
+);
+
+assert.deepEqual([...getClipExcludedIndices([{ wordIndices: [4, 7] }], [2, 4])], [2, 4, 7]);
+const overlapping = [
+  { word: 'Una', start: 0, end: 3 },
+  { word: 'Otra', start: 0.25, end: 0.75 },
+  { word: 'Corte', start: 1, end: 2 },
+];
+assert.deepEqual(
+  buildClipExportCaptionWords(overlapping, { startWordIndex: 0, endWordIndex: 2 },
+    [{ start: 0, end: 1 }, { start: 2, end: 3 }]),
+  [{ word: 'Una', start: 0, end: 2 }, overlapping[1]],
 );
 
 const weakScore = getClipDraftReadinessScore(draft, words, '/tmp/video.mp4');

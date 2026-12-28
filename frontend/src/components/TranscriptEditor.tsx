@@ -3,10 +3,12 @@ import { useEditorStore } from '../store/editorStore';
 import { useAIStore } from '../store/aiStore';
 import { Virtuoso } from 'react-virtuoso';
 import type { VirtuosoHandle } from 'react-virtuoso';
-import { CaptionsOff, ChevronLeft, ChevronRight, Copy, Film, Pencil, Play, RotateCcw, Search, Trash2, UserRoundCheck, VolumeX, Waves, X } from 'lucide-react';
+import { Scissors, MoreHorizontal, CaptionsOff, ChevronLeft, ChevronRight, Copy, Film, Pencil, Play, RotateCcw, Search, Trash2, UserRoundCheck, VolumeX, Waves, X } from 'lucide-react';
 import { adjustWordSelectionBoundary, formatSelectionDuration, moveTranscriptSelection, summarizeWordSelection, type TranscriptSelectionSummary } from '../utils/transcriptSelection';
 import { findTranscriptMatches } from '../utils/transcriptSearch';
 import { formatSpeakerDuration, getSpeakerStats } from '../utils/speakerStats';
+import { CorrectWordDialog } from './StudioTools';
+import { formatTimecode } from '../utils/chapters';
 import CreatorDialog from './CreatorDialog';
 import CreatorNotice, { type CreatorNoticeData } from './CreatorNotice';
 import { getCreatorErrorPresentation } from '../utils/creatorErrors';
@@ -36,6 +38,9 @@ export default function TranscriptEditor({ onDraftClip }: { onDraftClip: (select
   const clearClipPresentationPreview = useEditorStore((s) => s.clearClipPresentationPreview);
   const clipExportRunning = useAIStore((s) => s.clipDrafts.some((draft) => draft.status === 'exporting'));
 
+  const transcriptRef = useRef<HTMLDivElement>(null);
+  const [correctionIndex, setCorrectionIndex] = useState<number | null>(null);
+  const [selectionTools, setSelectionTools] = useState(false);
   const selectionStart = useRef<number | null>(null);
   const wasDragging = useRef(false);
   const virtuosoRef = useRef<VirtuosoHandle | null>(null);
@@ -75,6 +80,7 @@ export default function TranscriptEditor({ onDraftClip }: { onDraftClip: (select
   const [speakerFilter, setSpeakerFilter] = useState('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [activeSearchIndex, setActiveSearchIndex] = useState(0);
+  const activatedSearch = useRef<number | null>(null);
 
   const speakers = useMemo(
     () =>
@@ -112,8 +118,9 @@ export default function TranscriptEditor({ onDraftClip }: { onDraftClip: (select
     return editOperations.filter((operation) => operation.wordIndices.some((index) => selected.has(index)));
   }, [editOperations, selectionSummary]);
   const searchMatches = useMemo(
-    () => findTranscriptMatches(words, searchQuery),
-    [searchQuery, words],
+    () => findTranscriptMatches(words, searchQuery).filter((match) => speakerFilter === 'all' ||
+      words.slice(match.startIndex, match.endIndex + 1).every((word) => word.speaker === speakerFilter)),
+    [searchQuery, speakerFilter, words],
   );
   const searchMatchWordMap = useMemo(() => {
     const map = new Map<number, number>();
@@ -127,13 +134,15 @@ export default function TranscriptEditor({ onDraftClip }: { onDraftClip: (select
 
   useEffect(() => {
     setActiveSearchIndex(0);
-  }, [searchQuery]);
+    activatedSearch.current = null;
+  }, [searchMatches]);
 
   const activateSearchResult = useCallback(
     (resultIndex: number) => {
       if (searchMatches.length === 0) return;
       const nextIndex = ((resultIndex % searchMatches.length) + searchMatches.length) % searchMatches.length;
       const match = searchMatches[nextIndex];
+      activatedSearch.current = nextIndex;
       setActiveSearchIndex(nextIndex);
       const indices = Array.from({ length: match.endIndex - match.startIndex + 1 }, (_, offset) => match.startIndex + offset);
       setSelectedWordIndices(indices);
@@ -200,6 +209,11 @@ export default function TranscriptEditor({ onDraftClip }: { onDraftClip: (select
 
   const handleTranscriptKey = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.target !== event.currentTarget || event.altKey || event.ctrlKey || event.metaKey) return;
+    if (event.key === 'Enter' && selectedWordIndices.length === 1 && !clipExportRunning) {
+      event.preventDefault();
+      setCorrectionIndex(selectedWordIndices[0]);
+      return;
+    }
     if (event.key === 'Escape' && selectedWordIndices.length > 0) {
       event.preventDefault();
       setSelectedWordIndices([]);
@@ -230,23 +244,26 @@ export default function TranscriptEditor({ onDraftClip }: { onDraftClip: (select
 
   const handleWordMouseDown = useCallback(
     (index: number, e: React.MouseEvent) => {
+      if (e.button !== 0 || (e.target as HTMLElement).closest('button')) return;
       e.preventDefault();
+      if (transcriptRef.current) {
+        transcriptRef.current.dataset.pointerSelection = 'true';
+        transcriptRef.current.focus({ preventScroll: true });
+      }
       pauseAutoScroll();
       wasDragging.current = false;
       if (e.shiftKey && selectedWordIndices.length > 0) {
         const first = selectedWordIndices[0];
         const start = Math.min(first, index);
         const end = Math.max(first, index);
-        const indices = [];
-        for (let i = start; i <= end; i++) indices.push(i);
-        setSelectedWordIndices(indices);
+        setSelectedWordIndices(visibleWordIndices.filter((idx) => idx >= start && idx <= end));
       } else {
         selectionStart.current = index;
         setSelectedWordIndices([index]);
         requestSeek(words[index]?.start ?? 0, 'forward', false);
       }
     },
-    [pauseAutoScroll, requestSeek, selectedWordIndices, setSelectedWordIndices, words],
+    [pauseAutoScroll, requestSeek, selectedWordIndices, setSelectedWordIndices, words, visibleWordIndices],
   );
 
   const handleWordMouseEnter = useCallback(
@@ -256,17 +273,28 @@ export default function TranscriptEditor({ onDraftClip }: { onDraftClip: (select
         wasDragging.current = true;
         const start = Math.min(selectionStart.current, index);
         const end = Math.max(selectionStart.current, index);
-        const indices = [];
-        for (let i = start; i <= end; i++) indices.push(i);
-        setSelectedWordIndices(indices);
+        setSelectedWordIndices(visibleWordIndices.filter((idx) => idx >= start && idx <= end));
       }
     },
-    [setHoveredWordIndex, setSelectedWordIndices],
+    [setHoveredWordIndex, setSelectedWordIndices, visibleWordIndices],
   );
 
   const handleMouseUp = useCallback(() => {
     selectionStart.current = null;
   }, []);
+
+  useEffect(() => {
+    window.addEventListener('mouseup', handleMouseUp);
+    window.addEventListener('blur', handleMouseUp);
+    return () => {
+      window.removeEventListener('mouseup', handleMouseUp);
+      window.removeEventListener('blur', handleMouseUp);
+    };
+  }, [handleMouseUp]);
+
+  useEffect(() => {
+    if (selectedWordIndices.length === 0) setSelectionTools(false);
+  }, [selectedWordIndices]);
 
   const handleClickOutside = useCallback(
     (e: React.MouseEvent) => {
@@ -321,8 +349,9 @@ export default function TranscriptEditor({ onDraftClip }: { onDraftClip: (select
 
   const previewSelection = useCallback(() => {
     if (!selectionSummary) return;
+    clearClipPresentationPreview();
     requestPreviewRange(selectionSummary.startTime, selectionSummary.endTime);
-  }, [requestPreviewRange, selectionSummary]);
+  }, [clearClipPresentationPreview, requestPreviewRange, selectionSummary]);
 
   const trimSelection = useCallback(
     (boundary: 'start' | 'end', direction: -1 | 1) => {
@@ -363,7 +392,12 @@ export default function TranscriptEditor({ onDraftClip }: { onDraftClip: (select
       const segment = visibleSegments[index]?.segment;
       if (!segment) return null;
       return (
-        <div className="workspace-transcript-segment">
+        <div className="workspace-transcript-segment" data-active={activeWordIndex >= segment.globalStartIndex && activeWordIndex < segment.globalStartIndex + segment.words.length}>
+          <button type="button" className="segment-time" onClick={(event) => {
+            event.stopPropagation();
+            requestSeek(segment.start);
+          }} aria-label={'Go to ' + formatTimecode(segment.start, true)}>{formatTimecode(segment.start)}</button>
+          <div className="min-w-0">
           {segment.speaker && (
             <div className="workspace-speaker">
               {segment.speaker}
@@ -392,6 +426,10 @@ export default function TranscriptEditor({ onDraftClip }: { onDraftClip: (select
                   id={`word-${globalIndex}`}
                   data-word-index={globalIndex}
                   onMouseDown={(e) => handleWordMouseDown(globalIndex, e)}
+                  onDoubleClick={() => { if (!clipExportRunning) setCorrectionIndex(globalIndex); }}
+                  data-selected={isSelected}
+                  data-current={isActive}
+                  data-removed={isDeleted}
                   onMouseEnter={() => handleWordMouseEnter(globalIndex)}
                   onMouseLeave={() => setHoveredWordIndex(null)}
                   className={`
@@ -435,19 +473,20 @@ export default function TranscriptEditor({ onDraftClip }: { onDraftClip: (select
               );
             })}
           </p>
+          </div>
         </div>
       );
     },
-    [visibleSegments, speakerFilter, deletedSet, selectedSet, operationMap, searchMatchWordMap, activeSearchIndex, activeWordIndex, hoveredWordIndex, handleWordMouseDown, handleWordMouseEnter, setHoveredWordIndex, getRangeForWord, restoreRange, restoreEditOperation],
+    [clipExportRunning, requestSeek, visibleSegments, speakerFilter, deletedSet, selectedSet, operationMap, searchMatchWordMap, activeSearchIndex, activeWordIndex, hoveredWordIndex, handleWordMouseDown, handleWordMouseEnter, setHoveredWordIndex, getRangeForWord, restoreRange, restoreEditOperation],
   );
 
   return (
     <>
       {creatorNotice && <CreatorNotice notice={creatorNotice} className="mx-4 mt-2" />}
       <div className="flex-1 flex flex-col min-h-0">
-      <div className="flex shrink-0 flex-wrap items-center gap-2 border-y border-editor-border px-3 py-2">
-        <span className="mr-auto text-xs tabular-nums text-editor-text-muted">
-          {visibleWordCount} words &middot; {nonDeleteLayerCount} layers
+      <div className="transcript-search-bar">
+        <span className="transcript-word-count">
+          {visibleWordCount} words{nonDeleteLayerCount > 0 && ' · ' + nonDeleteLayerCount + ' layers'}
         </span>
         <button
           ref={cutReviewButtonRef}
@@ -465,7 +504,11 @@ export default function TranscriptEditor({ onDraftClip }: { onDraftClip: (select
             onKeyDown={(event) => {
               if (event.key === 'Enter') {
                 event.preventDefault();
-                activateSearchResult(event.shiftKey ? activeSearchIndex - 1 : activeSearchIndex);
+                const current = activatedSearch.current;
+                activateSearchResult(event.shiftKey ? (current ?? 0) - 1 : (current ?? -1) + 1);
+              } else if (event.key === 'Escape') {
+                setSearchQuery('');
+                transcriptRef.current?.focus();
               }
             }}
             placeholder="Search transcript"
@@ -513,7 +556,7 @@ export default function TranscriptEditor({ onDraftClip }: { onDraftClip: (select
           <>
             <select
               value={speakerFilter}
-              onChange={(e) => setSpeakerFilter(e.target.value)}
+              onChange={(e) => { setSpeakerFilter(e.target.value); setSelectedWordIndices([]); }}
               aria-label="Filter transcript by speaker"
               className="px-2 py-1 bg-editor-surface border border-editor-border rounded text-xs text-editor-text focus:outline-none focus:border-editor-accent"
             >
@@ -558,53 +601,100 @@ export default function TranscriptEditor({ onDraftClip }: { onDraftClip: (select
         )}
       </div>
 
-      {selectionSummary && (
-        <div className="border-b border-editor-border bg-editor-surface/80 px-4 py-3 shrink-0">
+      {selectedSpeakerStat && (
+        <div className="border-b border-editor-border bg-editor-bg px-4 py-2 shrink-0">
           <div className="flex flex-wrap items-center gap-2">
-            <div className="min-w-0 flex-1">
-              <div className="flex flex-wrap items-center gap-2 text-[11px] text-editor-text-muted">
-                <span className="font-medium text-editor-text">
-                  {selectionSummary.indices.length} words selected
-                </span>
-                <span>{formatSelectionDuration(selectionSummary.duration)}</span>
-                <span>
-                  {formatTranscriptTime(selectionSummary.startTime)} - {formatTranscriptTime(selectionSummary.endTime)}
-                </span>
+            <div className="mr-auto min-w-0">
+              <div className="text-xs font-medium text-editor-text">{selectedSpeakerStat.speaker}</div>
+              <div className="text-[11px] text-editor-text-muted">
+                {selectedSpeakerStat.wordCount} words &middot; {formatSpeakerDuration(selectedSpeakerStat.duration)} spoken &middot; {formatTranscriptTime(selectedSpeakerStat.startTime)} - {formatTranscriptTime(selectedSpeakerStat.endTime)}
               </div>
-              <p className="mt-1 truncate text-xs text-editor-text" title={selectionSummary.text}>
-                {selectionSummary.text}
-              </p>
             </div>
             <button
-              onClick={previewSelection}
+              onClick={() => applySpeakerLayer('caption-only')}
+              className="flex items-center gap-1 rounded bg-editor-border px-2 py-1 text-xs text-editor-text-muted hover:bg-editor-surface"
+            >
+              <CaptionsOff className="w-3 h-3" />
+              Hide speaker captions
+            </button>
+            <button
+              onClick={() => applySpeakerLayer('mute')}
               className="flex items-center gap-1 rounded bg-editor-accent/20 px-2 py-1 text-xs text-editor-accent hover:bg-editor-accent/30"
             >
-              <Play className="w-3 h-3" />
-              Preview
+              <VolumeX className="w-3 h-3" />
+              Mute speaker
             </button>
             <button
-              onClick={copySelectionText}
-              className="flex items-center gap-1 rounded bg-editor-border px-2 py-1 text-xs text-editor-text-muted hover:bg-editor-bg"
+              onClick={() => applySpeakerLayer('room-tone')}
+              className="flex items-center gap-1 rounded bg-editor-warning/10 px-2 py-1 text-xs text-editor-warning hover:bg-editor-warning/20"
             >
-              <Copy className="w-3 h-3" />
-              Copy text
-            </button>
-            <button
-              onClick={draftClipFromSelection}
-              className="flex items-center gap-1 rounded bg-editor-success/20 px-2 py-1 text-xs text-editor-success hover:bg-editor-success/30"
-            >
-              <Film className="w-3 h-3" />
-              Draft clip
-            </button>
-            <button
-              onClick={() => setSelectedWordIndices([])}
-              className="flex items-center gap-1 rounded bg-editor-border px-2 py-1 text-xs text-editor-text-muted hover:bg-editor-bg"
-            >
-              <X className="w-3 h-3" />
-              Clear
+              <Waves className="w-3 h-3" />
+              Room tone speaker
             </button>
           </div>
-          <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-editor-border/70 pt-2">
+        </div>
+      )}
+
+      <p id="transcript-keyboard-help" className="sr-only">
+        Arrow keys select words. Hold Shift to extend.
+      </p>
+      <span role="status" className="sr-only">{keyboardFeedback}</span>
+      <div
+        ref={transcriptRef}
+        className="min-h-0 flex-1 select-none pt-3 focus-visible:outline-offset-[-3px]"
+        tabIndex={0}
+        role="region"
+        aria-label="Transcript words"
+        aria-describedby="transcript-keyboard-help"
+        onKeyDown={(event) => {
+          delete event.currentTarget.dataset.pointerSelection;
+          handleTranscriptKey(event);
+        }}
+        onBlur={(event) => { delete event.currentTarget.dataset.pointerSelection; }}
+        onMouseUp={handleMouseUp}
+        onMouseDown={pauseAutoScroll}
+        onWheel={pauseAutoScroll}
+        onClick={handleClickOutside}
+      >
+        <Virtuoso
+          ref={virtuosoRef}
+          totalCount={visibleSegments.length}
+          itemContent={renderSegment}
+          overscan={200}
+          className="h-full"
+          style={{ height: '100%' }}
+        />
+      </div>
+      {selectionSummary ? (
+        <div className="selection-dock">
+          <div className="selection-info">
+            <span>{selectionSummary.indices.length} {selectionSummary.indices.length === 1 ? 'word' : 'words'} selected</span>
+            <span>{formatSelectionDuration(selectionSummary.duration)}</span>
+            <span className="truncate">{formatTimecode(selectionSummary.startTime, true)} – {formatTimecode(selectionSummary.endTime, true)}</span>
+            <button className="studio-icon ml-auto" aria-label="Clear" title="Clear selection" onClick={() => {
+              setSelectedWordIndices([]);
+              transcriptRef.current?.focus();
+            }}><X size={14} /></button>
+          </div>
+          <div className="selection-actions">
+            <button type="button" className="studio-cut" disabled={clipExportRunning || selectionSummary.indices.every((index) => deletedSet.has(index))}
+              onClick={deleteSelectedWords}><Scissors size={14} /> Cut</button>
+            <button type="button" onClick={previewSelection} title="Preview" aria-label="Preview"><Play size={14} /><span>Preview</span></button>
+            {selectionSummary.indices.length === 1 && (
+              <button type="button" onClick={() => setCorrectionIndex(selectionSummary.startIndex)} disabled={clipExportRunning}
+                title="Correct word" aria-label="Correct word"><Pencil size={14} /><span>Correct</span></button>
+            )}
+            <button type="button" className="studio-clip" onClick={draftClipFromSelection}
+              disabled={selectionSummary.indices.length !== selectionSummary.endIndex - selectionSummary.startIndex + 1}
+              title="Draft a clip from a continuous selection"><Film size={14} /> Draft clip</button>
+            <button type="button" className="ml-auto" onClick={() => setSelectionTools(!selectionTools)}
+              aria-expanded={selectionTools} title="More selection tools" aria-label="More selection tools"><MoreHorizontal size={16} /></button>
+          </div>
+          {(selectionTools || selectionOperations.length > 0) && (
+            <div className="selection-secondary">
+              {selectionTools && (
+                <>
+          <div className="flex flex-wrap items-center gap-2">
             <span className="text-[10px] font-medium uppercase text-editor-text-muted">Trim to words</span>
             <div className="flex items-center rounded border border-editor-border bg-editor-bg">
               <button
@@ -644,9 +734,7 @@ export default function TranscriptEditor({ onDraftClip }: { onDraftClip: (select
                 <ChevronRight className="h-3.5 w-3.5" />
               </button>
             </div>
-            <span className="ml-auto text-[10px] text-editor-text-muted">
-              {words[selectionSummary.startIndex]?.word} - {words[selectionSummary.endIndex]?.word}
-            </span>
+
           </div>
           <div className="mt-2 flex flex-wrap items-center gap-2">
             <button
@@ -667,12 +755,11 @@ export default function TranscriptEditor({ onDraftClip }: { onDraftClip: (select
             >
               <Waves className="h-3 w-3" /> Room tone
             </button>
-            <button
-              onClick={deleteSelectedWords}
-              className="flex items-center gap-1 rounded bg-editor-danger/20 px-2 py-1 text-[10px] text-editor-danger hover:bg-editor-danger/30"
-            >
-              <Trash2 className="h-3 w-3" /> Cut
-            </button>
+            <button onClick={copySelectionText} className="studio-quiet"><Copy size={13} /> Copy text</button>
+          </div>
+                </>
+              )}
+              <div className="flex flex-wrap gap-1">
             {selectionOperations.map((operation) => (
               <button
                 key={operation.id}
@@ -683,70 +770,16 @@ export default function TranscriptEditor({ onDraftClip }: { onDraftClip: (select
                 <RotateCcw className="h-3 w-3" /> Restore {operation.kind}
               </button>
             ))}
-          </div>
-        </div>
-      )}
-
-      {selectedSpeakerStat && (
-        <div className="border-b border-editor-border bg-editor-bg px-4 py-2 shrink-0">
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="mr-auto min-w-0">
-              <div className="text-xs font-medium text-editor-text">{selectedSpeakerStat.speaker}</div>
-              <div className="text-[11px] text-editor-text-muted">
-                {selectedSpeakerStat.wordCount} words &middot; {formatSpeakerDuration(selectedSpeakerStat.duration)} spoken &middot; {formatTranscriptTime(selectedSpeakerStat.startTime)} - {formatTranscriptTime(selectedSpeakerStat.endTime)}
               </div>
             </div>
-            <button
-              onClick={() => applySpeakerLayer('caption-only')}
-              className="flex items-center gap-1 rounded bg-editor-border px-2 py-1 text-xs text-editor-text-muted hover:bg-editor-surface"
-            >
-              <CaptionsOff className="w-3 h-3" />
-              Hide speaker captions
-            </button>
-            <button
-              onClick={() => applySpeakerLayer('mute')}
-              className="flex items-center gap-1 rounded bg-editor-accent/20 px-2 py-1 text-xs text-editor-accent hover:bg-editor-accent/30"
-            >
-              <VolumeX className="w-3 h-3" />
-              Mute speaker
-            </button>
-            <button
-              onClick={() => applySpeakerLayer('room-tone')}
-              className="flex items-center gap-1 rounded bg-editor-warning/10 px-2 py-1 text-xs text-editor-warning hover:bg-editor-warning/20"
-            >
-              <Waves className="w-3 h-3" />
-              Room tone speaker
-            </button>
-          </div>
+          )}
         </div>
+      ) : (
+        <div className="studio-hint">Select words to cut or make a clip. Double-click a word to correct it.</div>
       )}
+      </div>
 
-      <p id="transcript-keyboard-help" className="px-3 pt-2 text-xs text-editor-text-muted">
-        Arrow keys select words. Hold Shift to extend.
-      </p>
-      <span role="status" className="sr-only">{keyboardFeedback}</span>
-      <div
-        className="min-h-0 flex-1 select-none pt-3 focus-visible:outline-offset-[-3px]"
-        tabIndex={0}
-        role="region"
-        aria-label="Transcript words"
-        aria-describedby="transcript-keyboard-help"
-        onKeyDown={handleTranscriptKey}
-        onMouseUp={handleMouseUp}
-        onMouseDown={pauseAutoScroll}
-        onWheel={pauseAutoScroll}
-        onClick={handleClickOutside}
-      >
-        <Virtuoso
-          ref={virtuosoRef}
-          totalCount={visibleSegments.length}
-          itemContent={renderSegment}
-          overscan={200}
-          className="h-full"
-          style={{ height: '100%' }}
-        />
-      </div>
-      </div>
+      {correctionIndex !== null && <CorrectWordDialog index={correctionIndex} onClose={() => setCorrectionIndex(null)} />}
 
       <CreatorDialog
         open={cutReviewOpen}

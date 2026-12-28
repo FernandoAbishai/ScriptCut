@@ -1,18 +1,20 @@
 import { useRef, useCallback, useState, useEffect } from 'react';
 import { useEditorStore } from '../store/editorStore';
 import { useVideoSync } from '../hooks/useVideoSync';
-import { getPlaybackTimeState, previewToSourceTime } from '../utils/playback';
+import { getPreviewAudioLayer } from '../utils/playback';
 import { getCapturedSourceAspectRatio, getClipFramePreviewStyle } from '../utils/clipPresentation';
-import ClipPresentationOverlay, { type BurnInCapability } from './ClipPresentationOverlay';
+import ClipPresentationOverlay, { ClipPreviewStatus, type BurnInCapability } from './ClipPresentationOverlay';
 import { Play, Pause, Scissors, SkipBack, SkipForward } from 'lucide-react';
 
+const CENTER = { x: 50, y: 50 };
 const SAFE_SOURCE_ASPECT_RATIO = 16 / 9;
 
-export default function VideoPlayer() {
+export default function VideoPlayer({ peaks }: { peaks: number[] }) {
+  const duration = useEditorStore((s) => s.duration);
+  const [voiceOnly, setVoiceOnly] = useState(false);
   const videoRef = useRef<HTMLVideoElement>(null);
   const videoUrl = useEditorStore((s) => s.videoUrl);
   const isPlaying = useEditorStore((s) => s.isPlaying);
-  const duration = useEditorStore((s) => s.duration);
   const words = useEditorStore((s) => s.words);
   const deletedRanges = useEditorStore((s) => s.deletedRanges);
   const editOperations = useEditorStore((s) => s.editOperations);
@@ -20,39 +22,27 @@ export default function VideoPlayer() {
   const previewSourceRange = useEditorStore((s) => s.previewSourceRange);
   const previewCuts = editedPreviewEnabled && !previewSourceRange;
   const previewAspectRatio = useEditorStore((s) => s.previewAspectRatio);
-  const previewReframe = useEditorStore((s) => s.exportOptions.reframe || { x: 50, y: 50 });
+  const previewReframe = useEditorStore((s) => s.exportOptions.reframe || CENTER);
   const clipPresentationPreview = useEditorStore((s) => s.clipPresentationPreview);
   const clipPresentationCaptions = useEditorStore((s) => s.clipPresentationPreview?.captions);
   const clipPresentationKey = useEditorStore((s) => s.clipPresentationPreview?.key);
   const currentTime = useEditorStore((s) => s.currentTime);
   const backendUrl = useEditorStore((s) => s.backendUrl);
   const setPreviewCuts = useEditorStore((s) => s.setPreviewCuts);
-  const { seekTo, togglePlay } = useVideoSync(videoRef);
+  const { seekTo, togglePlay, clock } = useVideoSync(videoRef);
 
   const frameRef = useRef<HTMLDivElement>(null);
-  const [displayTime, setDisplayTime] = useState(0);
   const [sourceAspectRatio, setSourceAspectRatio] = useState(SAFE_SOURCE_ASPECT_RATIO);
   const [burnInCapability, setBurnInCapability] = useState<BurnInCapability>('unknown');
   const hasPlaybackEdits =
     deletedRanges.length > 0 ||
     editOperations.some((operation) => operation.kind === 'mute' || operation.kind === 'room-tone');
-  const playbackState = getPlaybackTimeState(displayTime, duration, deletedRanges, previewCuts);
+  const playbackState = clock.at(currentTime);
   const progressPercent = playbackState.progress * 100;
 
   useEffect(() => {
-    const video = videoRef.current;
-    if (!video) return;
-    let raf = 0;
-    const tick = () => {
-      setDisplayTime(video.currentTime);
-      raf = requestAnimationFrame(tick);
-    };
-    raf = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(raf);
-  }, [videoUrl, duration, deletedRanges, previewCuts]);
-
-  useEffect(() => {
     setSourceAspectRatio(SAFE_SOURCE_ASPECT_RATIO);
+    setVoiceOnly(false);
   }, [videoUrl]);
 
   useEffect(() => {
@@ -80,6 +70,7 @@ export default function VideoPlayer() {
 
   const handleLoadedMetadata = useCallback((event: React.SyntheticEvent<HTMLVideoElement>) => {
     const { videoWidth, videoHeight } = event.currentTarget;
+    setVoiceOnly(!videoWidth && !videoHeight);
     const nextAspectRatio = getCapturedSourceAspectRatio(videoWidth, videoHeight);
     if (nextAspectRatio !== null) setSourceAspectRatio(nextAspectRatio);
   }, []);
@@ -95,11 +86,14 @@ export default function VideoPlayer() {
       const video = videoRef.current;
       if (!video) return;
       const targetPreviewTime = playbackState.previewTime + delta;
-      const sourceTime = previewToSourceTime(targetPreviewTime, duration, deletedRanges, previewCuts);
+      const sourceTime = clock.toSource(targetPreviewTime);
       seekTo(sourceTime, delta < 0 ? 'backward' : 'forward');
     },
-    [seekTo, duration, deletedRanges, playbackState.previewTime, previewCuts],
+    [seekTo, clock, playbackState.previewTime],
   );
+
+  const voiceFrame = clipPresentationPreview?.aspectRatio ?? previewAspectRatio;
+  const ratio = voiceFrame === 'vertical' ? 9 / 16 : voiceFrame === 'square' ? 1 : SAFE_SOURCE_ASPECT_RATIO;
 
   if (!videoUrl) {
     return (
@@ -111,10 +105,10 @@ export default function VideoPlayer() {
 
   return (
     <div className="w-full h-full flex flex-col">
-      <div className="flex-1 relative flex items-center justify-center bg-black rounded-lg overflow-hidden min-h-0">
+      <div className="flex-1 relative flex items-center justify-center bg-black rounded-lg overflow-hidden min-h-0 [container-type:size]">
         <div
           ref={clipPresentationPreview ? frameRef : undefined}
-          className={clipPresentationPreview
+          className={voiceOnly ? 'relative overflow-hidden bg-[#141622]' : clipPresentationPreview
             ? `relative h-full max-h-full max-w-full ${
                 clipPresentationPreview.aspectRatio === 'vertical'
                   ? 'aspect-[9/16]'
@@ -123,12 +117,13 @@ export default function VideoPlayer() {
                     : ''
               }`
             : 'contents'}
-          style={clipPresentationPreview?.aspectRatio === 'source' ? { aspectRatio: sourceAspectRatio } : undefined}
+          style={voiceOnly ? { width: 'min(100cqw, ' + ratio * 100 + 'cqh)', aspectRatio: ratio }
+            : clipPresentationPreview?.aspectRatio === 'source' ? { aspectRatio: sourceAspectRatio } : undefined}
         >
           <video
             ref={videoRef}
             src={videoUrl}
-            className={clipPresentationPreview ? 'h-full w-full' : 'max-w-full max-h-full object-contain'}
+            className={voiceOnly ? 'absolute inset-0 h-full w-full' : clipPresentationPreview ? 'h-full w-full' : 'max-w-full max-h-full object-contain'}
             style={clipPresentationPreview
               ? getClipFramePreviewStyle(clipPresentationPreview.aspectRatio, clipPresentationPreview.reframe)
               : undefined}
@@ -136,6 +131,10 @@ export default function VideoPlayer() {
             onClick={togglePlay}
             onLoadedMetadata={handleLoadedMetadata}
           />
+          {voiceOnly && (
+            <VoicePreview peaks={peaks} time={currentTime} duration={duration} ratio={ratio}
+              muted={getPreviewAudioLayer(currentTime, editOperations, previewCuts) !== 'normal'} />
+          )}
           {clipPresentationPreview && (
             <ClipPresentationOverlay
               preview={clipPresentationPreview}
@@ -144,7 +143,6 @@ export default function VideoPlayer() {
               editOperations={editOperations}
               currentTime={currentTime}
               frameRef={frameRef}
-              burnInCapability={burnInCapability}
             />
           )}
           {clipPresentationPreview && clipPresentationPreview.aspectRatio !== 'source' && (
@@ -153,13 +151,10 @@ export default function VideoPlayer() {
               <div className="absolute inset-x-0 bottom-[12%] border-t border-white/20" />
               <div className="absolute inset-y-0 left-[10%] border-l border-white/15" />
               <div className="absolute inset-y-0 right-[10%] border-l border-white/15" />
-              <span className="absolute left-2 top-2 rounded bg-black/55 px-1.5 py-0.5 text-[10px] text-white">
-                {clipPresentationPreview.aspectRatio === 'vertical' ? '9:16 composition guide' : '1:1 composition guide'}
-              </span>
             </div>
           )}
         </div>
-        {!clipPresentationPreview && previewAspectRatio !== 'source' && (
+        {!voiceOnly && !clipPresentationPreview && previewAspectRatio !== 'source' && (
           <div className="pointer-events-none absolute inset-3 overflow-hidden">
             <div
               className={`absolute max-h-full max-w-full border-2 border-editor-accent/80 bg-black/10 shadow-[0_0_0_9999px_rgba(0,0,0,0.28)] ${
@@ -186,6 +181,12 @@ export default function VideoPlayer() {
         )}
       </div>
 
+      {voiceOnly && !clipPresentationPreview && (
+        <span className="pt-2 text-xs text-editor-text-muted">Audio recording · Waveform preview</span>
+      )}
+      {clipPresentationPreview && (
+        <ClipPreviewStatus preview={clipPresentationPreview} burnInCapability={burnInCapability} />
+      )}
       <div className="shrink-0 pt-1.5">
         <input
           className="workspace-seek"
@@ -202,7 +203,7 @@ export default function VideoPlayer() {
           aria-valuetext={formatTime(playbackState.previewTime) + ' of ' + formatTime(playbackState.previewDuration)}
           onChange={(event) => {
             const time = event.currentTarget.valueAsNumber;
-            const sourceTime = previewToSourceTime(time, duration, deletedRanges, previewCuts);
+            const sourceTime = clock.toSource(time);
             seekTo(sourceTime, time < playbackState.previewTime ? 'backward' : 'forward');
           }}
         />
@@ -277,5 +278,33 @@ function ControlButton({
     >
       {children}
     </button>
+  );
+}
+
+// Preview the local amplitude envelope without routing playback through Web
+// Audio. The renderer computes each final frame from the edited PCM instead.
+function VoicePreview({ peaks, time, duration, ratio, muted }: {
+  peaks: number[]; time: number; duration: number; ratio: number; muted: boolean;
+}) {
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const bars = ratio > 1 ? 192 : ratio === 1 ? 120 : 96;
+  useEffect(() => {
+    const ctx = canvas.current?.getContext('2d');
+    if (!ctx) return;
+    const center = duration > 0 ? Math.floor(peaks.length * time / duration) : 0;
+    ctx.fillStyle = '#141622';
+    ctx.fillRect(0, 0, bars * 6, 200);
+    ctx.fillStyle = '#89e5d1';
+    for (let i = 0; i < bars; i++) {
+      const peak = muted ? 0 : peaks[center + i - bars / 2] || 0;
+      const height = Math.max(2, Math.sqrt(peak / 255) * 200);
+      ctx.fillRect(i * 6, 100 - height / 2, 4, height);
+    }
+  }, [bars, duration, muted, peaks, time]);
+  return (
+    <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-[#141622]">
+      <canvas ref={canvas} width={bars * 6} height={200} aria-hidden="true"
+        style={{ width: '80%', height: 46 * Math.min(1, ratio) + '%' }} />
+    </div>
   );
 }

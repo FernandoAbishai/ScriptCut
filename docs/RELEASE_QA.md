@@ -6,9 +6,9 @@ manual product qualification, publication, and post-publication checks.
 
 The identity contract is intentionally unchanged:
 
-- `productVersion` is `0.1.0` and the implemented public channel is `alpha`.
+- `productVersion` is `1.0.0` and the implemented public channel is `alpha`.
 - The installed app uses `productVersion`; the public release uses
-  `releaseTag` (`v0.1.0-alpha.<n>`).
+  `releaseTag` (`v1.0.0-alpha.<n>`).
 - `npm run release:rc:arm64` is the authoritative native candidate command.
 - GitHub Actions → **Release unsigned alpha** is the authoritative public
   release path.

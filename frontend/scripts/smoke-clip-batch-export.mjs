@@ -18,6 +18,7 @@ function loadTsModule(relativePath) {
     return {};
   }
 
+  if (absolutePath.endsWith('/utils/releaseInfo.ts')) return { SCRIPTCUT_PRODUCT_VERSION: require('../../package.json').version };
   const source = readFileSync(absolutePath, 'utf8');
   const compiled = ts.transpileModule(source, {
     compilerOptions: {
@@ -196,7 +197,11 @@ const autosaveSource = sourceFor('../src/hooks/useProjectAutosave.ts');
 const projectSource = sourceFor('../src/types/project.ts');
 const manifestSource = exportFilesSource.slice(exportFilesSource.indexOf('export function buildClipBatchManifest'));
 
-assert.match(panelSource, /useClipExportController\(\{ setCreatorNotice \}\)/);
+const appSource = sourceFor('../src/App.tsx');
+assert.match(appSource, /const clipExportController = useClipExportController\(\{ setCreatorNotice \}\)/);
+assert.match(appSource, /const clipExportRunning = clipExportController\.exportBusy/);
+assert.match(appSource, /clipExportController=\{clipExportController\}/);
+assert.doesNotMatch(panelSource, /useClipExportController\(/, 'panel switches must preserve active batch state');
 assert.doesNotMatch(panelSource, /pollClipExportJob|setClipExportJobs|stopBatchExportRef|\/jobs\/export/, 'AIPanel must not own clip export job orchestration');
 assert.match(controllerSource, /getClipBatchExportCandidates\(clipDrafts, words, videoPath\)/);
 assert.match(controllerSource, /for \(let index = 0; index < exportableDrafts.length; index\+\+\)/);

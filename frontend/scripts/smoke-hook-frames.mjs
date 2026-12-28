@@ -1,23 +1,12 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { createRequire } from 'node:module';
-import { fileURLToPath } from 'node:url';
-import { dirname, resolve } from 'node:path';
+import { createServer } from 'vite';
+import { fileURLToPath, URL } from 'node:url';
 
-const require = createRequire(import.meta.url);
-const ts = require('typescript');
-const __dirname = dirname(fileURLToPath(import.meta.url));
-const sourcePath = resolve(__dirname, '../src/utils/hookFrames.ts');
-const source = readFileSync(sourcePath, 'utf8');
-const compiled = ts.transpileModule(source, {
-  compilerOptions: {
-    module: ts.ModuleKind.CommonJS,
-    target: ts.ScriptTarget.ES2020,
-  },
+const server = await createServer({
+  root: fileURLToPath(new URL('..', import.meta.url)), logLevel: 'error',
+  server: { middlewareMode: true, hmr: false, watch: null }, optimizeDeps: { noDiscovery: true },
 });
-const module = { exports: {} };
-const run = new Function('exports', 'module', 'require', compiled.outputText);
-run(module.exports, module, require);
+const hooks = await server.ssrLoadModule('/src/utils/hookFrames.ts').finally(() => server.close());
 
 const {
   buildHookFrameCandidates,
@@ -25,7 +14,7 @@ const {
   getHookFrameText,
   getSelectedHookFrame,
   safeHookFrameFilename,
-} = module.exports;
+} = hooks;
 
 const draft = {
   id: 'clip_1',
@@ -47,6 +36,8 @@ const draft = {
 
 assert.equal(getHookFrameText(draft), 'You will not believe this');
 assert.equal(safeHookFrameFilename('Bad title!!!'), 'Bad_title');
+
+assert.equal(safeHookFrameFilename('../Episodio nº 2: edición / 東京'), 'Episodio_nº_2_edición_東京');
 
 const frames = buildHookFrameCandidates(draft);
 assert.equal(frames.length, 4);

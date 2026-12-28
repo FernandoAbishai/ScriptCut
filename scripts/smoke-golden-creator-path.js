@@ -6,6 +6,7 @@ const path = require('path');
 const root = path.join(__dirname, '..');
 
 const frontendChecks = [
+  ['Creator studio edits, chapters, delivery and on-device discovery', 'test:creator-studio'],
   ['Home and setup entry', 'test:home-onboarding'],
   ['Transcription creator UX', 'test:transcription-ux'],
   ['Media and transcription lifecycle', 'test:transcription-lifecycle'],

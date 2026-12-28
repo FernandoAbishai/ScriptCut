@@ -1,19 +1,21 @@
+import { useShallow } from 'zustand/react/shallow';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { isClipTimelineMutationBlocked, useEditorStore } from '../store/editorStore';
 import { useAIStore } from '../store/aiStore';
 import { Sparkles, Scissors, Film, Loader2, Check, X, Play, RotateCcw, Filter } from 'lucide-react';
 import type { ClipDraft, ClipSuggestion, EditPlanReviewDecision, EditPlanResult, EditPlanSuggestion, FillerReviewDecision, FillerWordResult, Word } from '../types/project';
 import {
+  buildClipExportCaptionWords,
+  getClipExcludedIndices,
+  getClipExportSegments,
   getClipDraftUserEditResult,
   getClipDraftReadinessScore,
   getClipTranscript,
-  getWordIndicesForClip,
   normalizeClipDraftRange,
   prepareReadyClipDraftsForExport,
   validateClipDraftForExport,
 } from '../utils/clipDrafts';
 import {
-  getPublishingCopyState,
   mergeGeneratedPublishingCopy,
 } from '../utils/clipPublishing';
 import {
@@ -37,12 +39,15 @@ import {
 import ClipReviewWorkspace from '../features/clips/ClipReviewWorkspace';
 import CreatorNotice, { type CreatorNoticeData } from './CreatorNotice';
 import { getCreatorErrorPresentation } from '../utils/creatorErrors';
+import ClipPresetControls from '../features/clips/ClipPresetControls';
+import { matchDraftSettings } from '../features/clips/clipPresets';
 import ClipDraftCard from '../features/clips/ClipDraftCard';
+import { findLocalMoments } from '../features/clips/localMoments';
 import ClipFindStage from '../features/clips/ClipFindStage';
 import ClipPrepareExportControls from '../features/clips/ClipPrepareExportControls';
 import ClipWorkspaceHeader from '../features/clips/ClipWorkspaceHeader';
 import { useClipReviewActions } from '../features/clips/useClipReviewActions';
-import { useClipExportController } from '../features/clips/useClipExportController';
+import type { ClipExportController } from '../features/clips/useClipExportController';
 import { formatClipTime } from '../features/clips/presentation';
 import { appendDiscoveredClipDrafts, createShortsClipDraft, SHORTS_DRAFT_DEFAULTS } from '../features/clips/clipDraftModel';
 import { formatSelectionDuration, summarizeWordSelection, type TranscriptSelectionSummary } from '../utils/transcriptSelection';
@@ -52,7 +57,8 @@ import {
 } from '../features/clips/clipExportFiles';
 import type { BackgroundCapabilities } from '../features/clips/types';
 import {
-  useAIJobController,
+  AIJobCanceled,
+  type useAIJobController,
   type ActiveAIJob,
   type AIJobContext,
 } from '../features/ai/useAIJobController';
@@ -75,9 +81,14 @@ type ClipMetadataResult = {
   hashtags?: string[];
 };
 
+function getPublishingWords(draft: ClipDraft, words: Word[]) {
+  const { deletedRanges, getCaptionHiddenIndices } = useEditorStore.getState();
+  return buildClipExportCaptionWords(words, draft, getClipExportSegments(draft, deletedRanges),
+    getClipExcludedIndices(deletedRanges, getCaptionHiddenIndices()));
+}
+
 function getClipMetadataInputFingerprint(draft: ClipDraft, words: Word[]) {
-  const transcriptFingerprint = words
-    .slice(draft.startWordIndex, draft.endWordIndex + 1)
+  const transcriptFingerprint = getPublishingWords(draft, words)
     .map((word) => `${word.start}:${word.end}:${word.word}`)
     .join('\u001f');
   return `${draft.startWordIndex}:${draft.endWordIndex}:${transcriptFingerprint}`;
@@ -86,13 +97,15 @@ function getClipMetadataInputFingerprint(draft: ClipDraft, words: Word[]) {
 export type AIPanelMode = 'general' | 'clips';
 
 type AIPanelProps = {
+  clipExportController: ClipExportController;
+  aiJobController: ReturnType<typeof useAIJobController>;
   mode?: AIPanelMode;
   onClose: () => void;
   draftToPrepare: string | null;
   onDraftClip: (selection: TranscriptSelectionSummary) => void;
 };
 
-export default function AIPanel({ mode = 'general', onClose, draftToPrepare, onDraftClip }: AIPanelProps) {
+export default function AIPanel({ mode = 'general', onClose, draftToPrepare, onDraftClip, clipExportController, aiJobController }: AIPanelProps) {
   const {
     words,
     videoPath,
@@ -109,7 +122,23 @@ export default function AIPanel({ mode = 'general', onClose, draftToPrepare, onD
     activeWordIndex,
     isPlaying,
     previewRangeEnd,
-  } = useEditorStore();
+  } = useEditorStore(useShallow((state) => ({
+    words: state.words,
+    videoPath: state.videoPath,
+    backendUrl: state.backendUrl,
+    deletedRanges: state.deletedRanges,
+    deleteWordRange: state.deleteWordRange,
+    restoreRange: state.restoreRange,
+    requestSeek: state.requestSeek,
+    requestPreviewRange: state.requestPreviewRange,
+    setClipPresentationPreview: state.setClipPresentationPreview,
+    clearClipPresentationPreview: state.clearClipPresentationPreview,
+    setSelectedWordIndices: state.setSelectedWordIndices,
+    selectedWordIndices: state.selectedWordIndices,
+    activeWordIndex: state.activeWordIndex,
+    isPlaying: state.isPlaying,
+    previewRangeEnd: state.previewRangeEnd,
+  })));
   const {
     defaultProvider,
     providers,
@@ -139,7 +168,7 @@ export default function AIPanel({ mode = 'general', onClose, draftToPrepare, onD
   const [activeTab, setActiveTab] = useState<'edit' | 'filler' | 'clips'>(mode === 'clips' ? 'clips' : 'edit');
   const [showSecondaryTools, setShowSecondaryTools] = useState(false);
   const [clipStage, setClipStage] = useState<ClipWorkspaceStage>(() =>
-    getInitialClipWorkspaceStage(clipDrafts, clipSuggestions),
+    clipExportController.exportBusy ? 'export' : getInitialClipWorkspaceStage(clipDrafts, clipSuggestions, clipReviewDecisions),
   );
   const [fillerQueueFilter, setFillerQueueFilter] = useState<FillerQueueFilter>('all');
   const [fillerReasonFilter, setFillerReasonFilter] = useState('all');
@@ -153,7 +182,7 @@ export default function AIPanel({ mode = 'general', onClose, draftToPrepare, onD
     clearActiveAIJob,
     retryAIJob: retryAIJobTransport,
     startAIJob: startAIJobTransport,
-  } = useAIJobController({ backendUrl });
+  } = aiJobController;
   const {
     batchExportProgress,
     cancelDraftExport,
@@ -171,7 +200,8 @@ export default function AIPanel({ mode = 'general', onClose, draftToPrepare, onD
     retryDraftExport,
     stopBatchExport,
     updateClipExportDirectory,
-  } = useClipExportController({ setCreatorNotice });
+  } = clipExportController;
+  const inspectorScrollRef = useRef<HTMLDivElement>(null);
   const preparedDraftRef = useRef<HTMLDivElement>(null);
   const focusedDraftRef = useRef<string | null>(null);
   const secondaryToolsVisible =
@@ -190,16 +220,18 @@ export default function AIPanel({ mode = 'general', onClose, draftToPrepare, onD
   }, [mode]);
 
   useEffect(() => {
-    if (mode === 'clips') return () => clearClipPresentationPreview();
-    clearClipPresentationPreview();
-  }, [clearClipPresentationPreview, mode]);
+    return () => clearClipPresentationPreview();
+  }, [clearClipPresentationPreview]);
 
   const pendingReviewItems = useMemo(
     () => getPendingReviewItems(clipDrafts, clipSuggestions, clipReviewDecisions),
     [clipDrafts, clipReviewDecisions, clipSuggestions],
   );
   const transcriptSelectionSummary = useMemo(
-    () => summarizeWordSelection(selectedWordIndices, words),
+    () => {
+      const summary = summarizeWordSelection(selectedWordIndices, words);
+      return summary && summary.indices.length === summary.endIndex - summary.startIndex + 1 ? summary : null;
+    },
     [selectedWordIndices, words],
   );
   const skippedReviewItems = useMemo(
@@ -242,7 +274,7 @@ export default function AIPanel({ mode = 'general', onClose, draftToPrepare, onD
     const card = preparedDraftRef.current;
     if (!card) return;
     focusedDraftRef.current = draftToPrepare;
-    card.scrollIntoView({ block: 'nearest' });
+    inspectorScrollRef.current?.scrollTo(0, 0);
     card.focus({ preventScroll: true });
   }, [activeClipDraftId, activeTab, clipStage, draftToPrepare]);
 
@@ -439,6 +471,7 @@ export default function AIPanel({ mode = 'general', onClose, draftToPrepare, onD
       if (!isCurrentClipWorkspace()) return;
       setEditPlanResult(data);
     } catch (err) {
+      if (err instanceof AIJobCanceled) return;
       console.error(err);
       setCreatorNotice({ ...getCreatorErrorPresentation('ai-action', err), onDismiss: () => setCreatorNotice(null) });
     }
@@ -500,6 +533,7 @@ export default function AIPanel({ mode = 'general', onClose, draftToPrepare, onD
         setClipStage('prepare');
       }
     } catch (err) {
+      if (err instanceof AIJobCanceled) return;
       console.error(err);
       setCreatorNotice({ ...getCreatorErrorPresentation('ai-action', err), onDismiss: () => setCreatorNotice(null) });
     }
@@ -572,6 +606,7 @@ export default function AIPanel({ mode = 'general', onClose, draftToPrepare, onD
       if (!isCurrentClipWorkspace()) return;
       setFillerResult(data);
     } catch (err) {
+      if (err instanceof AIJobCanceled) return;
       console.error(err);
       setCreatorNotice({ ...getCreatorErrorPresentation('ai-action', err), onDismiss: () => setCreatorNotice(null) });
     }
@@ -604,6 +639,7 @@ export default function AIPanel({ mode = 'general', onClose, draftToPrepare, onD
       );
       applyClipDiscoveryResult(data);
     } catch (err) {
+      if (err instanceof AIJobCanceled) return;
       console.error(err);
       setCreatorNotice({ ...getCreatorErrorPresentation('ai-action', err), onDismiss: () => setCreatorNotice(null) });
     }
@@ -686,6 +722,25 @@ export default function AIPanel({ mode = 'general', onClose, draftToPrepare, onD
     [deletedWordMap, restoreRange, setFillerDecisions],
   );
 
+  const findLocally = (target: 15 | 30 | 60) => {
+    const moments = findLocalMoments(words, deletedRanges, [...clipDrafts, ...clipSuggestions], target);
+    if (!moments.length) {
+      setCreatorNotice({
+        tone: 'info',
+        title: 'No new moments at this length',
+        message: 'Try a shorter length, review previous picks or select words in the transcript.',
+        onDismiss: () => setCreatorNotice(null),
+      });
+      return;
+    }
+    setCreatorNotice(null);
+    setClipDrafts((current) => [
+      ...current,
+      ...moments.map((moment) => createShortsClipDraft(moment, crypto.randomUUID(), 'suggested', 'local')),
+    ]);
+    setClipStage('review');
+  };
+
   const handlePreviewClip = useCallback(
     (clip: ClipSuggestion) => {
       const previewRange = getClipPreviewRange(clip);
@@ -701,7 +756,7 @@ export default function AIPanel({ mode = 'general', onClose, draftToPrepare, onD
       const draftSettings = clip as Partial<ClipDraft>;
       setActiveClipPreviewKey(getClipReviewKey(clip));
       setActiveClipDraftId(draftSettings.id || null);
-      setSelectedWordIndices(getWordIndicesForClip(words, clip));
+      setSelectedWordIndices([]);
       setClipPresentationPreview(
         buildClipPresentationPreview(getClipReviewKey(clip), clip, {
           aspectRatio: SHORTS_DRAFT_DEFAULTS.aspectRatio,
@@ -712,7 +767,7 @@ export default function AIPanel({ mode = 'general', onClose, draftToPrepare, onD
       );
       requestPreviewRange(previewRange.start, previewRange.end);
     },
-    [requestPreviewRange, setClipPresentationPreview, setCreatorNotice, setSelectedWordIndices, words],
+    [requestPreviewRange, setClipPresentationPreview, setCreatorNotice, setSelectedWordIndices],
   );
 
   const [publishingCopyDraftId, setPublishingCopyDraftId] = useState<string | null>(null);
@@ -733,16 +788,10 @@ export default function AIPanel({ mode = 'general', onClose, draftToPrepare, onD
     [exportCandidateDrafts],
   );
   const clipQueueSummary = useMemo(
-    () => ({
-      ...getClipQueueSummary(clipDrafts, retryableDraftIds),
-      copyReady: clipDrafts.filter((draft) => getPublishingCopyState(draft).ready).length,
-    }),
+    () => getClipQueueSummary(clipDrafts, retryableDraftIds),
     [clipDrafts, retryableDraftIds],
   );
-  const approvedReviewCount = useMemo(
-    () => Object.values(clipReviewDecisions).filter((decision) => decision === 'approved').length,
-    [clipReviewDecisions],
-  );
+  const approvedReviewCount = Object.values(clipReviewDecisions).filter((status) => status === 'approved').length;
   const readyDraftCount = useMemo(
     () => clipDrafts.filter(
       (draft) =>
@@ -756,6 +805,24 @@ export default function AIPanel({ mode = 'general', onClose, draftToPrepare, onD
     () => clipDrafts.filter((draft) => isClipDraftInStage(draft, clipStage)),
     [clipDrafts, clipStage],
   );
+
+  const selectedDraft = clipStageDrafts.find((draft) => draft.id === activeClipDraftId) ?? clipStageDrafts[0];
+  const prepareId = activeTab === 'clips' && clipStage === 'prepare' ? selectedDraft?.id : undefined;
+  const visibleDrafts = prepareId ? [selectedDraft] : clipStageDrafts;
+
+  useEffect(() => {
+    inspectorScrollRef.current?.scrollTo(0, 0);
+    setActiveClipPreviewKey(null);
+    if (!prepareId) {
+      clearClipPresentationPreview();
+      return;
+    }
+    const draft = useAIStore.getState().clipDrafts.find((item) => item.id === prepareId);
+    if (!draft) return;
+    setActiveClipDraftId(draft.id);
+    setClipPresentationPreview(buildClipPresentationPreview(getClipReviewKey(draft), draft, SHORTS_DRAFT_DEFAULTS));
+    requestSeek(draft.startTime);
+  }, [activeTab, clipStage, prepareId, requestSeek, clearClipPresentationPreview, setClipPresentationPreview]);
 
   useEffect(() => {
     if (mode !== 'clips' || clipStage !== 'export') return;
@@ -793,7 +860,7 @@ export default function AIPanel({ mode = 'general', onClose, draftToPrepare, onD
         if (draft.id !== id) return draft;
         const normalizedPatch =
           patch.startTime !== undefined || patch.endTime !== undefined
-            ? normalizeClipDraftRange(draft, patch, words)
+            ? normalizeClipDraftRange(draft, patch, words, useEditorStore.getState().duration)
             : patch;
         return { ...draft, ...normalizedPatch };
       }),
@@ -832,6 +899,7 @@ export default function AIPanel({ mode = 'general', onClose, draftToPrepare, onD
     if (edit.blocked) return;
     if (edit.invalidated) {
       clearClipExportAttempt(draft.id);
+      setActiveClipDraftId(draft.id);
       updateClipDraft(draft.id, edit.patch);
       setClipStage('prepare');
       return;
@@ -857,11 +925,14 @@ export default function AIPanel({ mode = 'general', onClose, draftToPrepare, onD
 
   const duplicateClipDraft = useCallback(
     (draft: ClipDraft) => {
+      const copyId = 'clip_copy_' + crypto.randomUUID();
+      setActiveClipDraftId(copyId);
+      setClipStage('prepare');
       setClipDrafts((current) => [
         ...current,
         {
           ...draft,
-          id: `clip_copy_${Date.now()}_${current.length}`,
+          id: copyId,
           title: `${draft.title} Copy`,
           status: 'draft',
           exportDirectory: draft.exportDirectory || clipExportDirectory || undefined,
@@ -891,11 +962,11 @@ export default function AIPanel({ mode = 'general', onClose, draftToPrepare, onD
   const trimClipDraft = useCallback(
     (draft: ClipDraft, patch: Pick<Partial<ClipDraft>, 'startTime' | 'endTime'>) => {
       if (draft.status === 'exporting') return;
-      const normalizedPatch = normalizeClipDraftRange(draft, patch, words);
+      const normalizedPatch = normalizeClipDraftRange(draft, patch, words, useEditorStore.getState().duration);
       const nextDraft = { ...draft, ...normalizedPatch };
       setActiveClipDraftId(draft.id);
       changeClipDraft(draft, normalizedPatch);
-      setSelectedWordIndices(getWordIndicesForClip(words, nextDraft));
+      setSelectedWordIndices([]);
       requestSeek(nextDraft.startTime, 'forward', false);
     },
     [changeClipDraft, requestSeek, setSelectedWordIndices, words],
@@ -905,7 +976,7 @@ export default function AIPanel({ mode = 'general', onClose, draftToPrepare, onD
     async (draft: ClipDraft) => {
       const publishingCopyText = formatPublishingCopy(
         draft,
-        words.slice(draft.startWordIndex, draft.endWordIndex + 1),
+        getPublishingWords(draft, words),
       );
       try {
         await navigator.clipboard.writeText(publishingCopyText);
@@ -958,8 +1029,7 @@ export default function AIPanel({ mode = 'general', onClose, draftToPrepare, onD
       try {
         const config = providers[defaultProvider];
         const inputFingerprint = getClipMetadataInputFingerprint(draft, words);
-        const transcript = words
-          .slice(draft.startWordIndex, draft.endWordIndex + 1)
+        const transcript = getPublishingWords(draft, words)
           .map((word) => word.word)
           .join(' ');
         if (!transcript.trim()) throw new Error('This draft has no transcript text for publishing copy.');
@@ -982,6 +1052,7 @@ export default function AIPanel({ mode = 'general', onClose, draftToPrepare, onD
         if (!patch) throw new Error('Publishing copy generation returned no usable copy.');
         updateClipDraft(currentDraft.id, patch);
       } catch (err) {
+        if (err instanceof AIJobCanceled) return;
         console.error(err);
         setCreatorNotice({ ...getCreatorErrorPresentation('ai-action', err), onDismiss: () => setCreatorNotice(null) });
       } finally {
@@ -1040,6 +1111,7 @@ export default function AIPanel({ mode = 'general', onClose, draftToPrepare, onD
         updateClipDraft(currentDraft.id, patch);
       }
     } catch (err) {
+      if (err instanceof AIJobCanceled) return;
       console.error(err);
       setCreatorNotice({ ...getCreatorErrorPresentation('ai-action', err), onDismiss: () => setCreatorNotice(null) });
     }
@@ -1131,7 +1203,7 @@ export default function AIPanel({ mode = 'general', onClose, draftToPrepare, onD
         </div>
       )}
 
-      <div className="flex-1 overflow-y-auto p-4">
+      <div ref={inspectorScrollRef} className="flex-1 overflow-y-auto p-4">
         {creatorNotice && <CreatorNotice notice={creatorNotice} className="mb-3" />}
         {activeAIJob && (
           <AIJobStatusCard job={activeAIJob} busy={isProcessing} onCancel={cancelAIJob} onRetry={retryAIJob} />
@@ -1403,7 +1475,7 @@ export default function AIPanel({ mode = 'general', onClose, draftToPrepare, onD
         )}
 
         {activeTab === 'clips' && (
-          <div className="space-y-4">
+          <div className="clip-workspace space-y-4">
             <ClipWorkspaceHeader
               stage={clipStage}
               pendingReviewCount={pendingReviewItems.length}
@@ -1424,6 +1496,7 @@ export default function AIPanel({ mode = 'general', onClose, draftToPrepare, onD
                 onDraftSelection={() => {
                   if (transcriptSelectionSummary) onDraftClip(transcriptSelectionSummary);
                 }}
+                onFindLocally={findLocally}
                 onFindWithAI={createClips}
                 onDraftSpeakerTurns={createSpeakerTurnDrafts}
               />
@@ -1434,6 +1507,7 @@ export default function AIPanel({ mode = 'general', onClose, draftToPrepare, onD
                 pendingItems={pendingReviewItems}
                 skippedItems={skippedReviewItems}
                 approvedClipCount={approvedReviewCount}
+                hasDraftsToPrepare={clipQueueSummary.prepare > 0}
                 activePreviewKey={activeReviewPreviewKey}
                 words={words}
                 onPreview={handlePreviewClip}
@@ -1464,13 +1538,24 @@ export default function AIPanel({ mode = 'general', onClose, draftToPrepare, onD
                   onChooseExportDirectory={chooseClipExportDirectory}
                   onExportDirectoryChange={updateClipExportDirectory}
                 />
+                {prepareId && clipStageDrafts.length > 1 && (
+                  <label className="flex items-center gap-2 text-xs text-editor-text-muted">
+                    <span className="shrink-0">Editing</span>
+                    <select aria-label="Choose draft" className="studio-input flex-1" value={prepareId}
+                      onChange={(event) => setActiveClipDraftId(event.currentTarget.value)}>
+                      {clipStageDrafts.map((draft, index) => (
+                        <option key={draft.id} value={draft.id}>{index + 1}. {draft.title || 'Untitled clip'}</option>
+                      ))}
+                    </select>
+                  </label>
+                )}
                 {clipStageDrafts.length === 0 ? (
                   <p className="rounded bg-editor-surface px-3 py-3 text-xs text-editor-text-muted">
                     No approved clips are ready for this stage yet.
                   </p>
                 ) : (
                   <div className="space-y-2">
-                    {clipStageDrafts.map((draft) => (
+                    {visibleDrafts.map((draft) => (
                       <div
                         key={draft.id}
                         ref={draftToPrepare === draft.id ? preparedDraftRef : undefined}
@@ -1493,6 +1578,11 @@ export default function AIPanel({ mode = 'general', onClose, draftToPrepare, onD
                           exportValidation={validateClipDraftForExport(draft, words, videoPath)}
                           readinessScore={getClipDraftReadinessScore(draft, words, videoPath)}
                           onChange={(patch) => changeClipDraft(draft, patch)}
+                          presetControls={prepareId && (
+                            <ClipPresetControls draft={draft} otherCount={clipStageDrafts.length - 1}
+                              onChange={(patch) => changeClipDraft(draft, patch)}
+                              onMatch={() => setClipDrafts((items) => matchDraftSettings(items, draft.id))} />
+                          )}
                           onTrim={(patch) => trimClipDraft(draft, patch)}
                           onApprove={() => approveClipDraft(draft.id)}
                           onPrepare={() => prepareClipDraft(draft)}
@@ -1677,6 +1767,7 @@ function AIJobStatusCard({
           style={{ width: `${Math.max(0, Math.min(100, job.progress || 0))}%` }}
         />
       </div>
+      {canCancel && job.cancelError && <p role="alert" className="text-editor-warning">{job.cancelError}</p>}
       {latestLogs.length > 0 && (
         <details className="text-[11px] text-editor-text-muted">
           <summary className="cursor-pointer select-none">Logs</summary>

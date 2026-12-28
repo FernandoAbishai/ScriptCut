@@ -28,7 +28,7 @@ assert.match(appSource, /getProjectWorkflow\(data\.aiWorkspace\)/);
 assert.doesNotMatch(handleOpenFileBody.split('if (IS_ELECTRON)')[0], /setEditorWorkflow\(/);
 assert.match(
   handleOpenFileBody,
-  /if \(path\) \{[\s\S]*?setEditorWorkflow\(intent\);\s*applyWorkflowIntent\(intent\);\s*const restored = await tryRestoreAutosave/,
+  /if \(path\) \{[\s\S]*?const restored = await tryRestoreAutosave\(path\);[\s\S]*?loadVideo\(path, videoUrl\);\s*setEditorWorkflow\(intent\);\s*applyWorkflowIntent\(intent\);/,
 );
 assert.doesNotMatch(handleBrowserFileChangeBody.split('if (!file) return;')[0], /setEditorWorkflow\(/);
 assert.match(handleBrowserFileChangeBody, /if \(!file\) return;\s*await uploadBrowserFile\(file, browserWorkflowIntent\)/);

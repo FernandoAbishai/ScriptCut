@@ -32,3 +32,13 @@ const words = [
 assert.deepEqual(findTranscriptMatches(words, 'short').map((match) => match.startIndex), [3, 4]);
 assert.deepEqual(findTranscriptMatches(words, 'this a short').map((match) => [match.startIndex, match.endIndex]), [[1, 3]]);
 assert.deepEqual(findTranscriptMatches(words, 'missing'), []);
+
+const corrected = [{ word: 'En Nueva' }, { word: 'York, hoy' }, { word: 'Nueva York' }];
+assert.deepEqual(findTranscriptMatches(corrected, 'nueva york'), [
+  { startIndex: 0, endIndex: 1, text: 'En Nueva York, hoy' },
+  { startIndex: 2, endIndex: 2, text: 'Nueva York' },
+]);
+assert.deepEqual(findTranscriptMatches(corrected, 'york hoy nueva').map((m) => [m.startIndex, m.endIndex]), [[1, 2]]);
+assert.deepEqual(findTranscriptMatches(corrected, 'nuevayork'), []);
+assert.deepEqual(findTranscriptMatches([{ word: 'Sí sí sí' }], 'si si').map((m) => m.startIndex), [0]);
+assert.deepEqual(findTranscriptMatches([{ word: 'Sí sí sí' }], 'si').map((m) => m.startIndex), [0]);

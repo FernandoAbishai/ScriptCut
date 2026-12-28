@@ -7,6 +7,18 @@
     "app": { "type": "string" },
     "version": { "type": "integer", "const": 1 },
     "videoPath": { "type": "string" },
+    "chapters": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "time", "title"],
+        "properties": {
+          "id": { "type": "string", "minLength": 1 },
+          "time": { "type": "number", "minimum": 0 },
+          "title": { "type": "string", "minLength": 1, "maxLength": 100 }
+        }
+      }
+    },
     "words": {
       "type": "array",
       "items": {
@@ -156,7 +168,7 @@
                   "description": { "type": "string" },
                   "caption": { "type": "string" },
                   "hashtags": { "type": "array", "items": { "type": "string" } },
-                  "source": { "type": "string", "enum": ["ai", "speaker-turn"] },
+                  "source": { "type": "string", "enum": ["ai", "speaker-turn", "transcript-selection", "ai-director", "local", "chapter"] },
                   "speaker": { "type": "string" }
                 }
               }

@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useAIStore } from '../../store/aiStore';
 
+export class AIJobCanceled extends Error {}
+
 export type AIJob<T> = {
   id: string;
   kind: string;
@@ -26,6 +28,7 @@ type AIJobRunContext = {
 export type ActiveAIJob = AIJob<unknown> & AIJobContext & {
   workspaceEpoch: number;
   runId: number;
+  cancelError?: string;
 };
 
 type UseAIJobControllerOptions = {
@@ -121,7 +124,11 @@ export function useAIJobController({ backendUrl }: UseAIJobControllerOptions) {
           continue;
         }
         if (!isCurrentAIJobRun(run)) throw new Error('The media workspace changed while this AI job was running.');
-        setActiveAIJob({ ...job, ...context, workspaceEpoch: run.workspaceEpoch, runId: run.id });
+        setActiveAIJob((current) => ({
+          ...job, ...context, workspaceEpoch: run.workspaceEpoch, runId: run.id,
+          cancelError: current?.runId === run.id && ['queued', 'running'].includes(job.status)
+            ? current.cancelError : undefined,
+        }));
         setProcessing(
           job.status === 'queued' || job.status === 'running' || job.status === 'canceling',
           job.message || fallbackMessage,
@@ -131,7 +138,8 @@ export function useAIJobController({ backendUrl }: UseAIJobControllerOptions) {
           if (!job.result) throw new Error(`${fallbackMessage} finished without a result`);
           return job.result;
         }
-        if (job.status === 'failed' || job.status === 'canceled') {
+        if (job.status === 'canceled') throw new AIJobCanceled(job.message || 'Canceled');
+        if (job.status === 'failed') {
           throw new Error(job.error || job.message || `${fallbackMessage} ${job.status}`);
         }
       }
@@ -196,9 +204,10 @@ export function useAIJobController({ backendUrl }: UseAIJobControllerOptions) {
     const run = activeAIJobRunRef.current;
     if (!job || !run || !['queued', 'running'].includes(job.status)) return;
     if (job.workspaceEpoch !== run.workspaceEpoch || job.runId !== run.id || !isCurrentAIJobRun(run)) return;
-    const res = await fetch(`${backendUrl}/jobs/${job.id}/cancel`, { method: 'POST' });
-    if (!isCurrentAIJobRun(run)) return;
-    if (res.ok) {
+    try {
+      const res = await fetch(`${backendUrl}/jobs/${job.id}/cancel`, { method: 'POST', signal: AbortSignal.timeout(10000) });
+      if (!isCurrentAIJobRun(run)) return;
+      if (!res.ok) throw new Error('Cancel request rejected');
       const canceledJob = (await res.json()) as AIJob<unknown>;
       if (!isCurrentAIJobRun(run)) return;
       setActiveAIJob({
@@ -209,6 +218,11 @@ export function useAIJobController({ backendUrl }: UseAIJobControllerOptions) {
         workspaceEpoch: job.workspaceEpoch,
         runId: job.runId,
       });
+    } catch {
+      if (!isCurrentAIJobRun(run)) return;
+      setActiveAIJob((current) => current?.runId === run.id
+        ? { ...current, cancelError: 'Couldn’t confirm cancellation. Try Cancel again.' }
+        : current);
     }
   }, [activeAIJob, backendUrl, isCurrentAIJobRun]);
 

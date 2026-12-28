@@ -32,6 +32,21 @@ class BackendSmokeTests(unittest.TestCase):
         self.assertFalse(is_authorized_local_api_request("smoke-token", "wrong-token"))
         self.assertTrue(is_authorized_local_api_request("smoke-token", "smoke-token"))
 
+    def test_caption_filter_detection_handles_both_ffmpeg_flag_widths(self) -> None:
+        self.addCleanup(video_editor.supports_ass_subtitles.cache_clear)
+        for listing, expected in (
+            (" .. ass              V->V       Render ASS subtitles", True),
+            (" ... ass             V->V       Render ASS subtitles", True),
+            (" TS overlay          VV->V      Overlay", False),
+            (" ... subtitles       V->V       Render text subtitles", False),
+        ):
+            with self.subTest(listing=listing):
+                video_editor.supports_ass_subtitles.cache_clear()
+                probe = subprocess.CompletedProcess([], 0, stdout=listing, stderr="")
+                with patch.object(video_editor, "_find_ffmpeg", return_value="ffmpeg"), \
+                        patch.object(video_editor.subprocess, "run", return_value=probe):
+                    self.assertEqual(video_editor.supports_ass_subtitles(), expected)
+
     def test_sidecar_export_uses_caption_line_length(self) -> None:
         captured: dict[str, str] = {}
 
@@ -129,7 +144,10 @@ class BackendSmokeTests(unittest.TestCase):
                 result = export_router.run_export(request)
 
         self.assertEqual(result["status"], "ok")
-        self.assertEqual(result["output_path"], captured["output_path"])
+        self.assertNotEqual(result["output_path"], captured["output_path"])
+        self.assertFalse(Path(captured["output_path"]).exists())
+        self.assertEqual(Path(result["output_path"]).read_text(encoding="utf-8"), "video")
+        Path(result["output_path"]).unlink()
         self.assertTrue(result["output_path"].endswith(".mp4"))
         self.assertIn("scriptcut_exports", result["output_path"])
 
@@ -184,7 +202,7 @@ class BackendSmokeTests(unittest.TestCase):
 
             with (
                 patch.object(video_editor, "_find_ffmpeg", return_value="ffmpeg"),
-                patch.object(video_editor, "_has_audio_stream", return_value=False),
+                patch.object(video_editor, "_media_tracks", return_value=(True, False)),
                 patch.object(video_editor, "_run_ffmpeg", fake_run_ffmpeg),
             ):
                 result = video_editor.export_reencode(
@@ -214,7 +232,7 @@ class BackendSmokeTests(unittest.TestCase):
 
             with (
                 patch.object(video_editor, "_find_ffmpeg", return_value="ffmpeg"),
-                patch.object(video_editor, "_has_audio_stream", return_value=False),
+                patch.object(video_editor, "_media_tracks", return_value=(True, False)),
                 patch.object(video_editor, "_run_ffmpeg", fake_run_ffmpeg),
             ):
                 video_editor.export_reencode_with_subs(

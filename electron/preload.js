@@ -4,6 +4,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   openFile: (options) => ipcRenderer.invoke('dialog:openFile', options),
   openDirectory: (options) => ipcRenderer.invoke('dialog:openDirectory', options),
   saveFile: (options) => ipcRenderer.invoke('dialog:saveFile', options),
+  saveTextFile: (filename, content) => ipcRenderer.invoke('dialog:saveText', filename, content),
   openProject: () => ipcRenderer.invoke('dialog:openProject'),
   openSampleProject: () => ipcRenderer.invoke('project:openSample'),
   getBackendUrl: () => ipcRenderer.invoke('get-backend-url'),

@@ -13,10 +13,49 @@ if str(BACKEND_ROOT) not in sys.path:
     sys.path.insert(0, str(BACKEND_ROOT))
 
 from routers import export as export_router
-from services.caption_generator import project_words_to_export_timeline
+from services.caption_generator import generate_ass, generate_srt, generate_vtt, project_words_to_export_timeline
 
 
 class CaptionTimelineSmokeTests(unittest.TestCase):
+    def test_caption_breaks_and_rounding_match_edited_text(self):
+        words = [
+            {"start": 0.46, "end": 1.1, "word": "¿Listo?»"},
+            {"start": 1.1, "end": 1.35, "word": "Ahora"},
+            {"start": 1.4, "end": 2.55, "word": "<corta>"},
+            {"start": 3.25, "end": 3.6, "word": "Hola"},
+            {"start": 3.6, "end": 3.8, "word": "Sí", "speaker": "B"},
+        ]
+        srt = generate_srt(words)
+        self.assertIn("00:00:00,460 --> 00:00:01,100", srt)
+        self.assertIn("00:00:01,100 --> 00:00:02,550", srt)
+        self.assertIn("Ahora &lt;corta&gt;", srt)
+        self.assertEqual(srt.count("-->"), 4)
+        self.assertEqual(generate_vtt(words).count("-->"), 4)
+        self.assertEqual(generate_ass(words).count("Dialogue: "), 4)
+        self.assertIn("00:01:00.000", generate_vtt([{"word": "fin", "start": 59.3, "end": 59.9999}]))
+
+    def test_cut_through_overlapping_word_keeps_it_once_to_its_edited_end(self):
+        words = [
+            {"word": "Una", "start": 0, "end": 3},
+            {"word": "Otra", "start": 0.25, "end": 0.75},
+            {"word": "Corte", "start": 1, "end": 2},
+        ]
+        captions = project_words_to_export_timeline(words, [{"start": 0, "end": 1}, {"start": 2, "end": 3}])
+        self.assertEqual(captions, [{"word": "Una", "start": 0, "end": 2}, words[1]])
+        self.assertIn("00:00:02,000", generate_srt(captions))
+        self.assertIn("00:00:02.000", generate_vtt(captions))
+        self.assertIn("0:00:02.00", generate_ass(captions))
+        self.assertEqual(words[0]["end"], 3)
+
+    def test_projection_keeps_overlapping_speech_in_each_span(self):
+        words = [
+            {"start": 0, "end": 10, "word": "A"},
+            {"start": 1, "end": 2, "word": "B"},
+            {"start": 5, "end": 6, "word": "C"},
+        ]
+        projected = project_words_to_export_timeline(words, [{"start": 4, "end": 7}])
+        self.assertEqual([word["word"] for word in projected], ["A", "C"])
+
     def test_single_offset_segment_projects_to_zero(self) -> None:
         projected = project_words_to_export_timeline(
             [
@@ -180,6 +219,7 @@ class CaptionTimelineSmokeTests(unittest.TestCase):
 
         def fake_save_captions(content: str, output_path: str):
             captured["content"] = content
+            Path(output_path).write_text(content, encoding="utf-8")
             return output_path
 
         with TemporaryDirectory() as tmp:
@@ -211,6 +251,7 @@ class CaptionTimelineSmokeTests(unittest.TestCase):
 
         def fake_save_captions(content: str, output_path: str):
             captured["content"] = content
+            Path(output_path).write_text(content, encoding="utf-8")
             return output_path
 
         with TemporaryDirectory() as tmp:
@@ -249,6 +290,7 @@ class CaptionTimelineSmokeTests(unittest.TestCase):
 
         def fake_save_captions(content: str, output_path: str):
             captured["content"] = content
+            Path(output_path).write_text(content, encoding="utf-8")
             return output_path
 
         with TemporaryDirectory() as tmp:
@@ -324,6 +366,7 @@ class CaptionTimelineSmokeTests(unittest.TestCase):
 
         def fake_save_captions(content: str, output_path: str):
             captured["content"] = content
+            Path(output_path).write_text(content, encoding="utf-8")
             return output_path
 
         with TemporaryDirectory() as tmp:
@@ -394,6 +437,7 @@ class CaptionTimelineSmokeTests(unittest.TestCase):
 
         def fake_save_captions(content: str, output_path: str):
             captured["content"] = content
+            Path(output_path).write_text(content, encoding="utf-8")
             return output_path
 
         with TemporaryDirectory() as tmp:
@@ -424,6 +468,7 @@ class CaptionTimelineSmokeTests(unittest.TestCase):
 
         def fake_save_captions(content: str, output_path: str):
             captured["content"] = content
+            Path(output_path).write_text(content, encoding="utf-8")
             return output_path
 
         with TemporaryDirectory() as tmp:

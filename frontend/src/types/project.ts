@@ -21,6 +21,12 @@ export interface TimeRange {
   end: number;
 }
 
+export interface Chapter {
+  id: string;
+  time: number;
+  title: string;
+}
+
 export interface DeletedRange extends TimeRange {
   id: string;
   wordIndices: number[];
@@ -45,6 +51,7 @@ export interface ProjectFile {
   words: Word[];
   segments: Segment[];
   deletedRanges: DeletedRange[];
+  chapters?: Chapter[];
   editOperations?: EditOperation[];
   exportOptions?: ProjectExportOptions;
   aiWorkspace?: ProjectAIWorkspace;
@@ -201,6 +208,6 @@ export interface ClipDraft extends ClipSuggestion {
   hookFrameTime?: number;
   hookFrameLabel?: string;
   thumbnailText?: string;
-  source?: 'ai' | 'speaker-turn' | 'transcript-selection' | 'ai-director';
+  source?: 'ai' | 'speaker-turn' | 'transcript-selection' | 'ai-director' | 'local' | 'chapter';
   speaker?: string;
 }

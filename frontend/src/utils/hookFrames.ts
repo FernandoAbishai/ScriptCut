@@ -1,3 +1,4 @@
+import { safeFileStem } from './mediaFilename';
 import type { ClipDraft } from '../types/project';
 
 export type HookFrameCandidate = {
@@ -22,12 +23,7 @@ export function getHookFrameText(draft: Pick<ClipDraft, 'thumbnailText' | 'hook'
 }
 
 export function safeHookFrameFilename(value: string) {
-  const stem = value
-    .trim()
-    .replace(/[^a-zA-Z0-9_-]+/g, '_')
-    .replace(/^_+|_+$/g, '')
-    .slice(0, 48);
-  return stem || 'scriptcut_hook_frame';
+  return safeFileStem(value, 'scriptcut_hook_frame');
 }
 
 export function buildHookFrameCandidates(draft: ClipDraft): HookFrameCandidate[] {

@@ -1,7 +1,8 @@
-import type { ClipDraft, Word } from '../../types/project';
-import { getClipTranscript } from '../../utils/clipDrafts';
+import type { ClipDraft, DeletedRange, Word } from '../../types/project';
+import { buildClipExportCaptionWords, getClipExcludedIndices, getClipExportSegments } from '../../utils/clipDrafts';
 import { formatHookFrameBrief, getSelectedHookFrame } from '../../utils/hookFrames';
 import { buildSocialPublishingPack } from '../../utils/socialPublishing';
+import { safeFileStem } from '../../utils/mediaFilename';
 import { formatClipTime } from './presentation';
 
 export type ClipBatchExportResult = {
@@ -55,23 +56,14 @@ function joinPath(directory: string, filename: string) {
   return `${trimmed}${separator}${filename}`;
 }
 
-function safeFileStem(value: string) {
-  const stem = value
-    .trim()
-    .replace(/[^a-zA-Z0-9_-]+/g, '_')
-    .replace(/^_+|_+$/g, '')
-    .slice(0, 42);
-  return stem || 'scriptcut_clip';
-}
-
 export function buildClipOutputPath(
   directory: string,
   title: string,
   format: ClipDraft['format'],
   id?: string,
 ) {
-  const suffix = id ? `_${safeFileStem(id).slice(-12)}` : `_${Date.now()}`;
-  return joinPath(directory, `${safeFileStem(title)}${suffix}.${format}`);
+  const suffix = id ? `_${Array.from(safeFileStem(id, 'scriptcut_clip', 42)).slice(-12).join('')}` : `_${Date.now()}`;
+  return joinPath(directory, `${safeFileStem(title, 'scriptcut_clip', 42)}${suffix}.${format}`);
 }
 
 function timestampForFilename(date = new Date()) {
@@ -82,6 +74,8 @@ export function buildClipBatchManifest({
   videoPath,
   results,
   words,
+  deletedRanges = [],
+  hiddenIndices = new Set<number>(),
   plannedDraftIds,
   remainingDraftIds,
   stopped,
@@ -89,10 +83,13 @@ export function buildClipBatchManifest({
   videoPath: string | null;
   results: ClipBatchExportResult[];
   words: Word[];
+  deletedRanges?: DeletedRange[];
+  hiddenIndices?: Set<number>;
   plannedDraftIds: string[];
   remainingDraftIds: string[];
   stopped: boolean;
 }) {
+  const excluded = getClipExcludedIndices(deletedRanges, hiddenIndices);
   return {
     app: 'ScriptCut',
     schema: 'scriptcut.clipBatchManifest.v1',
@@ -117,7 +114,8 @@ export function buildClipBatchManifest({
       error,
       startTime: draft.startTime,
       endTime: draft.endTime,
-      duration: draft.endTime - draft.startTime,
+      duration: Math.round(getClipExportSegments(draft, deletedRanges)
+        .reduce((seconds, span) => seconds + span.end - span.start, 0) * 1000) / 1000,
       platform: draft.platform || 'shorts',
       package: {
         hook: draft.hook || '',
@@ -148,7 +146,8 @@ export function buildClipBatchManifest({
         enhanceAudio: !!draft.enhanceAudio,
       },
       warnings: warnings || [],
-      transcript: getClipTranscript(words, draft),
+      transcript: buildClipExportCaptionWords(words, draft, getClipExportSegments(draft, deletedRanges), excluded)
+        .map((word) => word.word.trim()).join(' ').trim(),
     })),
   };
 }

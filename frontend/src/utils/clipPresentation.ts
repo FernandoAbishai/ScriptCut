@@ -1,3 +1,4 @@
+import { createPlaybackClock } from './playback';
 import type {
   CaptionStyle,
   ClipDraft,
@@ -20,6 +21,8 @@ export type ClipPresentationPreview = {
   draftId?: string;
   startWordIndex: number;
   endWordIndex: number;
+  startTime?: number;
+  endTime?: number;
   aspectRatio: ClipPresentationAspectRatio;
   reframe: ReframeOptions;
   captions: ClipPresentationCaptions;
@@ -29,14 +32,18 @@ export type ClipPresentationPreview = {
 export type ClipPresentationSource = Pick<
   ClipSuggestion,
   'startWordIndex' | 'endWordIndex'
-> & Partial<Pick<ClipDraft, 'id' | 'aspectRatio' | 'reframe' | 'captions' | 'captionStyle'>>;
+> & Partial<Pick<ClipDraft, 'id' | 'startTime' | 'endTime' | 'aspectRatio' | 'reframe' | 'captions' | 'captionStyle'>>;
 
 export type ClipPresentationDefaults = Pick<
   ClipPresentationPreview,
   'aspectRatio' | 'reframe' | 'captions' | 'captionStyle'
 >;
 
-export type ClipCaptionWord = Word & { sourceIndex: number };
+export type ClipCaptionWord = Word & {
+  sourceIndex: number;
+  editedStart?: number;
+  editedEnd?: number;
+};
 
 export type ClipCaptionChunk = {
   words: ClipCaptionWord[];
@@ -82,6 +89,8 @@ export function buildClipPresentationPreview(
     draftId: clip.id,
     startWordIndex: clip.startWordIndex,
     endWordIndex: clip.endWordIndex,
+    startTime: clip.startTime,
+    endTime: clip.endTime,
     aspectRatio,
     reframe: clampReframe(clip.reframe || defaults.reframe),
     captions,
@@ -104,7 +113,7 @@ export function updateClipPresentationPreviewForDraft(
 
 export function getVisibleClipCaptionWords(
   words: Word[],
-  preview: Pick<ClipPresentationPreview, 'startWordIndex' | 'endWordIndex'>,
+  preview: Pick<ClipPresentationPreview, 'startWordIndex' | 'endWordIndex' | 'startTime' | 'endTime'>,
   deletedRanges: DeletedRange[] = [],
   editOperations: EditOperation[] = [],
 ): ClipCaptionWord[] {
@@ -128,12 +137,23 @@ export function getVisibleClipCaptionWords(
     }
   }
 
+  // Keep source time for the player. Measure pauses and caption length
+  // on the same edited clock used for playback and subtitle export.
+  const limit = preview.endTime ?? words.slice(start, end + 1).reduce((time, word) =>
+    Number.isFinite(word.end) ? Math.max(time, word.end) : time, 0);
+  const clock = createPlaybackClock(limit, deletedRanges, true);
+  const project = (time: number) => Math.round(clock.at(time).previewTime * 1000) / 1000;
   const visible: ClipCaptionWord[] = [];
   for (let sourceIndex = start; sourceIndex <= end; sourceIndex++) {
     if (deleted.has(sourceIndex) || hidden.has(sourceIndex)) continue;
     const word = words[sourceIndex];
     if (!word || !Number.isFinite(word.start) || !Number.isFinite(word.end) || word.end <= word.start) continue;
-    visible.push({ ...word, sourceIndex });
+    const from = Math.max(preview.startTime ?? 0, word.start);
+    const to = Math.min(limit, word.end);
+    const editedStart = project(from);
+    const editedEnd = project(to);
+    if (editedEnd <= editedStart) continue;
+    visible.push({ ...word, sourceIndex, start: from, end: to, editedStart, editedEnd });
   }
   return visible;
 }
@@ -144,21 +164,30 @@ export function chunkClipCaptionWords(
 ): ClipCaptionChunk[] {
   const wordsPerLine = getCaptionWordsPerLine(style);
   const chunks: ClipCaptionChunk[] = [];
-  for (let index = 0; index < words.length; index += wordsPerLine) {
-    const chunkWords = words.slice(index, index + wordsPerLine);
-    if (chunkWords.length === 0) continue;
-    chunks.push({
-      words: chunkWords,
-      start: chunkWords[0].start,
-      end: chunkWords[chunkWords.length - 1].end,
-    });
+  let length = 0;
+  for (const word of words) {
+    const text = word.word.replace(/\s+/g, ' ').trim();
+    if (!text || word.end <= word.start) continue;
+    const chunk = chunks[chunks.length - 1];
+    const previous = chunk?.words[chunk.words.length - 1];
+    if (!chunk || !previous || chunk.words.length >= wordsPerLine || length + text.length >= 44
+      || (word.editedStart ?? word.start) - (previous.editedEnd ?? previous.end) > 0.65
+      || (word.editedEnd ?? word.end) - (chunk.words[0].editedStart ?? chunk.start) > 4.5
+      || previous.speaker !== word.speaker || /[.!?…。！？]["')”’»]*$/u.test(previous.word.trim())) {
+      chunks.push({ words: [word], start: word.start, end: word.end });
+      length = text.length;
+    } else {
+      chunk.words.push(word);
+      chunk.end = Math.max(chunk.end, word.end);
+      length += 1 + text.length;
+    }
   }
   return chunks;
 }
 
-export function getActiveCaptionChunk(chunks: ClipCaptionChunk[], time: number) {
-  if (!Number.isFinite(time)) return null;
-  return chunks.find((chunk) => time >= chunk.start && time <= chunk.end) || null;
+export function getActiveCaptionChunks(chunks: ClipCaptionChunk[], time: number) {
+  if (!Number.isFinite(time)) return [];
+  return chunks.filter((chunk) => time >= chunk.start && time < chunk.end);
 }
 
 export function getActiveKaraokeWord(chunk: ClipCaptionChunk | null, time: number) {

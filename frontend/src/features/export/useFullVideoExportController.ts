@@ -6,7 +6,7 @@ export type FullVideoExportContext = {
   mediaPath: string;
   workspaceRevision: number;
   preset: ExportOptions['preset'];
-  format: ExportOptions['format'];
+  format: ExportOptions['format'] | 'wav';
 };
 
 type FullVideoExportRun = {
@@ -331,6 +331,7 @@ export function useFullVideoExportController({ backendUrl, workspaceRevision }: 
     canRetryExport,
     exportFailure,
     exportJobId,
+    currentFormat: trackedJob && isCurrentWorkspace(trackedJob.context) ? trackedJob.context.format : null,
     exportJobStatus,
     exportLogs,
     exportMessage,

@@ -64,7 +64,7 @@ def clean_audio(
     Apply noise reduction to an audio file.
 
     If DeepFilterNet is available, uses it for high-quality results.
-    Otherwise falls back to FFmpeg's anlmdn filter.
+    Otherwise falls back to FFmpeg's afftdn filter.
 
     Returns: path to the cleaned audio file.
     """
@@ -90,11 +90,11 @@ def _clean_with_deepfilter(input_path: str, output_path: str) -> str:
 
 
 def _clean_with_ffmpeg(input_path: str, output_path: str) -> str:
-    """Fallback: basic noise reduction using FFmpeg's anlmdn filter."""
+    """Fallback: basic noise reduction using FFmpeg's afftdn filter."""
     cmd = [
         find_ffmpeg(), "-y",
         "-i", input_path,
-        "-af", "anlmdn=s=7:p=0.002:r=0.002:m=15",
+        "-vn", "-af", "afftdn=nr=10:nf=-45:tn=1",
         output_path,
     ]
     result = subprocess.run(cmd, capture_output=True, text=True)

@@ -277,6 +277,26 @@ ipcMain.handle('dialog:saveFile', async (event, options) => {
   return result.canceled ? null : result.filePath;
 });
 
+// Keep the destination in the main process. The renderer supplies a suggested
+// basename and text, never a path with permission to write arbitrary files.
+ipcMain.handle('dialog:saveText', async (event, filename, content) => {
+  assertTrustedSender(event);
+  assertTextContent(content);
+  const extension = fileExtension(filename);
+  if (!['.txt', '.srt', '.vtt'].includes(extension) || path.basename(filename) !== filename) {
+    throw new Error('Choose a transcript, chapter list or subtitle file.');
+  }
+  const result = await dialog.showSaveDialog(mainWindow, {
+    defaultPath: filename,
+    filters: [{ name: 'Text and subtitles', extensions: [extension.slice(1)] }],
+  });
+  if (result.canceled || !result.filePath) return null;
+  if (fileExtension(result.filePath) !== extension) throw new Error('Keep the ' + extension + ' file extension.');
+  assertSafeFilePath(result.filePath);
+  await writeProjectFileAtomic(result.filePath, content);
+  return result.filePath;
+});
+
 ipcMain.handle('dialog:openProject', async (event) => {
   assertTrustedSender(event);
   const result = await dialog.showOpenDialog(mainWindow, {
