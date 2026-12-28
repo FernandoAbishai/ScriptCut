@@ -28,6 +28,7 @@
 - Cutting a filtered speaker selection preserves intervening speech. Undo restores the selected turns together.
 - Undo during an autosave keeps the most recent edit on disk. Canceling recovery leaves the existing project alone.
 - Overlapping cuts skip as a single range. Clip exports re-encode to preserve boundaries between keyframes.
+- MP4 and MOV exports re-encode low-rate voice tracks at 48 kHz for playback in Apple media apps.
 - Studio Sound keeps WebM exports playable with VP9 video and Opus audio.
 - Reopen the AI panel to cancel a running task.
 - Switch panels during batch export without losing progress. The batch transcript omits cuts and words hidden from captions.

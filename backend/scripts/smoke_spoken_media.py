@@ -54,6 +54,27 @@ class SpokenMediaDelivery(unittest.TestCase):
             self.assertEqual(result.get("warnings", []), [])
         return Path(result["output_path"])
 
+    def test_low_rate_speech_decodes_in_apple_players_after_trim(self):
+        # The source is 16 kHz mono. FFmpeg alone could read the AAC export
+        # even when Apple's native decoder failed with ExtAudioFileRead -50.
+        for suffix in ("mp4", "mov"):
+            with self.subTest(format=suffix):
+                output = self.render(SAMPLE, "Montaje." + suffix,
+                                     keep_segments=[{"start": 0.28, "end": 8.583333}],
+                                     chapters=[{"start_ms": 2980, "title": "Historia"}])
+                info = inspect(output)
+                audio = next(s for s in info["streams"] if s["codec_type"] == "audio")
+                if sys.platform == "darwin":
+                    pcm = output.with_name(f"native-{suffix}.wav")
+                    subprocess.run(["/usr/bin/afconvert", "-f", "WAVE", "-d", "LEI16", str(output), str(pcm)],
+                                   timeout=30, check=True)
+                    # afconvert can emit WAVE_FORMAT_EXTENSIBLE on recent macOS.
+                    decoded = inspect(pcm)
+                    self.assertEqual(decoded["streams"][0]["codec_name"], "pcm_s16le")
+                    self.assertAlmostEqual(float(decoded["format"]["duration"]), 8.232, delta=0.06)
+                self.assertEqual((audio["codec_name"], audio["sample_rate"]), ("aac", "48000"))
+                self.assertEqual(info["chapters"][1]["tags"]["title"], "Historia")
+
     def test_edited_wav_matches_cuts_and_mute(self):
         output = self.render(self.voice, "Entrevista.wav", muted_ranges=[{"start": 2.5, "end": 3.5}])
         with wave.open(str(output)) as audio:

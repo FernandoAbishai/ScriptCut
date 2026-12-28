@@ -3,15 +3,16 @@ FFmpeg-based video cutting engine.
 Uses stream copy for fast, lossless cuts and falls back to re-encode when needed.
 """
 
-import logging
-import subprocess
 import json
+import logging
 import re
+import subprocess
+from fractions import Fraction
+from functools import lru_cache
 from pathlib import Path
 from typing import List
-from functools import lru_cache
-from fractions import Fraction
 
+from utils.ffmpeg import encoded_audio_args
 from utils.ffmpeg import find_ffmpeg as _find_ffmpeg
 from utils.ffmpeg import find_ffprobe as _find_ffprobe
 
@@ -143,7 +144,7 @@ def _voice_frame(resolution: str, aspect_ratio: str) -> str:
         r"format=rgb24,lutrgb=r=max(val\,20):g=max(val\,22):b=max(val\,34),"
         f"scale={wave_width}:{wave_height}:flags=neighbor,"
         f"drawgrid=w={step}:h=0:t={max(1, step // 3)}:color=0x141622,"
-        f"pad={width}:{height}:(ow-iw)/2:(oh-ih)/2:color=0x141622,setsar=1,format=yuv420p[outv]"
+        f"pad={width}:{height}:(ow-iw)/2:(oh-ih)/2:color=0x141622,setsar=1,setpts=PTS-STARTPTS,format=yuv420p[outv]"
     )
 
 
@@ -213,13 +214,14 @@ def _encode_edit(input_path, output_path, keep_segments, resolution, format_hint
     if filters:
         graph += ";[outv]" + ",".join(filters) + "[final]"
         video_map = "[final]"
-    codec_args = ["-c:v", "libx264", "-preset", "medium", "-crf", "18", "-c:a", "aac", "-b:a", "192k"]
+    codec_args = ["-c:v", "libx264", "-preset", "medium", "-crf", "18"]
     if format_hint == "webm":
-        codec_args = ["-c:v", "libvpx-vp9", "-crf", "30", "-b:v", "0", "-c:a", "libopus"]
+        codec_args = ["-c:v", "libvpx-vp9", "-crf", "30", "-b:v", "0"]
     cmd = [
         _find_ffmpeg(), "-y", "-i", input_path, "-map_chapters", "-1",
         "-filter_complex", graph, "-map", video_map, *(["-map", "[outa]"] if has_audio else []),
-        *codec_args, "-pix_fmt", "yuv420p", *_container_args(format_hint), output_path,
+        *codec_args, *(encoded_audio_args(format_hint) if has_audio else []),
+        "-pix_fmt", "yuv420p", *_container_args(format_hint), output_path,
     ]
     logger.info("Re-encoding %d segments (%s, %s)", len(keep_segments), resolution, aspect_ratio)
     result = _run_ffmpeg(cmd, progress_callback)

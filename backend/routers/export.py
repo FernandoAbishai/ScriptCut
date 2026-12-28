@@ -22,7 +22,7 @@ from services.caption_generator import (
     save_captions,
 )
 from services.background_removal import remove_background_on_export
-from utils.ffmpeg import find_ffmpeg
+from utils.ffmpeg import encoded_audio_args, find_ffmpeg
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -162,7 +162,7 @@ def _mux_audio(video_path: str, audio_path: str, output_path: str) -> str:
         "-i", video_path,
         "-i", audio_path,
         "-c:v", "copy",
-        "-c:a", "libopus" if Path(output_path).suffix.lower() == ".webm" else "aac",
+        *encoded_audio_args(Path(output_path).suffix.lower().lstrip(".")),
         "-map", "0:v:0",
         "-map", "1:a:0",
         "-shortest",

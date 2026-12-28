@@ -9,7 +9,7 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-from utils.ffmpeg import find_ffmpeg
+from utils.ffmpeg import encoded_audio_args, find_ffmpeg
 
 logger = logging.getLogger(__name__)
 
@@ -210,9 +210,9 @@ def _check_canceled(progress_callback=None) -> None:
 
 
 def _mux_original_audio(video_path: str, source_audio_path: str, output_path: str) -> None:
-    webm = Path(output_path).suffix.lower() == ".webm"
-    codec_args = (["-c:v", "libvpx-vp9", "-crf", "30", "-b:v", "0", "-c:a", "libopus"] if webm else
-                  ["-c:v", "libx264", "-preset", "medium", "-crf", "18", "-c:a", "aac", "-movflags", "+faststart"])
+    container = Path(output_path).suffix.lower().lstrip(".")
+    codec_args = (["-c:v", "libvpx-vp9", "-crf", "30", "-b:v", "0"] if container == "webm" else
+                  ["-c:v", "libx264", "-preset", "medium", "-crf", "18", "-movflags", "+faststart"])
     cmd = [
         find_ffmpeg(), "-y",
         "-i", video_path,
@@ -220,6 +220,7 @@ def _mux_original_audio(video_path: str, source_audio_path: str, output_path: st
         "-map", "0:v:0",
         "-map", "1:a:0?",
         *codec_args,
+        *encoded_audio_args(container),
         "-shortest",
         output_path,
     ]

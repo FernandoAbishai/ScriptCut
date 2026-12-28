@@ -1,4 +1,4 @@
-"""FFmpeg binary resolution for local and packaged ScriptCut builds."""
+"""FFmpeg binary resolution and shared delivery options."""
 
 import os
 import subprocess
@@ -36,3 +36,14 @@ def find_ffprobe() -> str:
             return cmd
 
     raise RuntimeError("FFprobe not found. Install FFmpeg with ffprobe, add it to PATH, or use a ScriptCut build with bundled FFmpeg.")
+
+
+def encoded_audio_args(container: str) -> list[str]:
+    """Use a 48 kHz delivery clock without changing the source channel layout.
+
+    AAC at 192 kbps on a 16 kHz mono recording can decode in FFmpeg but
+    fail in Apple media readers. Apply this policy to every encoding pass.
+    """
+    if container == "webm":
+        return ["-c:a", "libopus", "-ar", "48000"]
+    return ["-c:a", "aac", "-ar", "48000", "-b:a", "192k"]
