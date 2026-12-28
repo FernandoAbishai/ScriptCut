@@ -58,6 +58,18 @@ try {
   const segments = [0, 4].map((n) => ({
     id: n, start: n, end: n + 4, words: words.slice(n, n + 4), text: words.slice(n, n + 4).map((w) => w.word).join(' '),
   }));
+  const spaced = words.slice(0, 3).map((word, i) => ({ ...word, start: i * 2, end: i * 2 + 1 }));
+  state().loadVideo('spaced.mp4', 'file:///spaced.mp4');
+  state().setDuration(5);
+  state().setTranscription({ words: spaced, segments: [], language: 'es' });
+  state().deleteWordRange(1, 1);
+  state().setSelectedWordIndices([0, 1, 2]);
+  state().deleteSelectedWords();
+  assert.deepEqual(state().getKeepSegments(), []);
+  editor.temporal.getState().undo();
+  assert.deepEqual(state().getKeepSegments(), [{ start: 0, end: 2 }, { start: 3, end: 5 }]);
+  state().deleteWordRange(0, 2);
+  assert.deepEqual(state().getKeepSegments(), []);
   state().loadVideo('interview.mp4', 'file:///interview.mp4');
   state().setDuration(8);
   state().setTranscription({ words, segments, language: 'es' });
@@ -122,6 +134,13 @@ try {
   assert.equal(overlap.transcript, 'Long');
   assert.match(overlap.srt, /00:00:00,000 --> 00:00:02,000/);
   assert.match(overlap.vtt, /00:00:00\.000 --> 00:00:02\.000/);
+  const simultaneous = buildEditedText([
+    { word: 'Long', start: 0, end: 3, speaker: 'A' }, { word: 'Short', start: 0.25, end: 0.75, speaker: 'B' },
+    { word: 'Removed', start: 1, end: 2, speaker: 'B' }, { word: 'Later', start: 2, end: 4, speaker: 'C' },
+  ], [], 4, [{ start: 1, end: 2, wordIndices: [2] }], []);
+  assert.match(simultaneous.srt, /00:00:00,250 --> 00:00:00,750\nShort/);
+  assert.match(simultaneous.srt, /00:00:01,000 --> 00:00:03,000\nLater/);
+  assert.match(simultaneous.vtt, /00:00:00\.000 --> 00:00:02\.000\nLong/);
   const files = buildEditedText(saved.words, saved.segments, 8, saved.deletedRanges, saved.editOperations);
   for (const content of Object.values(files)) {
     assert.doesNotMatch(content, /Esta|importa|otra/);

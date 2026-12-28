@@ -19,7 +19,7 @@
 - Search with or without accents, including phrases corrected inside a single word. Automatic filenames keep accents and non-Latin letters.
 - Subtitles break at sentence endings, speaker changes and pauses.
 - Use the fixed selection toolbar to preview, cut or draft a clip.
-- Check the edited duration before export. Video exports keep existing files and add a number to matching names, including paired subtitles.
+- Check the edited duration before export. Numbered filenames keep subtitles paired with the right edit, even across video and audio formats.
 - The waveform now streams through the local media engine. The editor keeps a compact amplitude overview instead of decoding the whole recording into browser memory.
 - Prepare one draft at a time with live framing and an explicit caption fallback when burn-in is unavailable.
 
@@ -29,6 +29,8 @@
 - Undo during an autosave keeps the most recent edit on disk. Canceling recovery leaves the existing project alone.
 - Overlapping cuts skip as a single range. Clip exports re-encode to preserve boundaries between keyframes.
 - MP4 and MOV exports re-encode low-rate voice tracks at 48 kHz for playback in Apple media apps.
+- Compatible FFmpeg builds with three filter flags now report burn-in caption support correctly.
+- Overlapping voices keep their subtitle timing. Canceling as a finished export is saved keeps the final file path available.
 - Studio Sound keeps WebM exports playable with VP9 video and Opus audio.
 - Reopen the AI panel to cancel a running task.
 - Switch panels during batch export without losing progress. The batch transcript omits cuts and words hidden from captions.

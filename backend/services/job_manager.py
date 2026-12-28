@@ -110,7 +110,7 @@ class JobManager:
             job = self._jobs.get(job_id)
             if not job:
                 return None
-            if job["status"] in TERMINAL_STATUSES:
+            if job["status"] in TERMINAL_STATUSES or job.get("_committing"):
                 return self._public_job(job)
             job["cancelRequested"] = True
             now = _now()
@@ -139,6 +139,16 @@ class JobManager:
             self._raise_if_canceled(job_id)
             self._update(job_id, progress=percent, message=message)
 
+        def begin_commit() -> None:
+            # Linearize cancel vs publication. Once final paths are being
+            # assigned, the caller must receive the outcome and actual names.
+            with self._lock:
+                job = self._jobs[job_id]
+                if job["cancelRequested"]:
+                    raise JobCanceled("Job was canceled")
+                job["_committing"] = True
+
+        progress.begin_commit = begin_commit  # type: ignore[attr-defined]
         progress.is_cancel_requested = lambda: self._is_cancel_requested(job_id)  # type: ignore[attr-defined]
         progress.check_canceled = lambda: self._raise_if_canceled(job_id)  # type: ignore[attr-defined]
 

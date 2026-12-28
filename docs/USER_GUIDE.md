@@ -90,7 +90,9 @@ Under **Clip presets**, save frame shape, captions and style, resolution, file f
 
 Choose **Ready for export** and review the export folder. Export one clip or use **Export all ready clips**. **Stop** finishes the current clip and leaves the rest in the queue. Reopen **Exporting clips…** to follow a batch while working in another panel. A batch manifest records the results, local file paths and publishing information. Review it before sharing.
 
-Use **Reveal in Finder** to locate each finished file. When burn-in is unavailable, the result can include a matching `.srt` sidecar. Video exports keep earlier files by adding a number to colliding names. Read the actual path shown after export.
+Use **Reveal in Finder** to locate each finished file. When burn-in is unavailable, the result can include a matching `.srt` sidecar. ScriptCut adds a number when another recording or subtitle already uses that name, even in another format. For example, if `Edition.mp4` exists, the next pair can be `Edition (2).mov` and `Edition (2).srt`. This keeps players from loading the wrong subtitles.
+
+You can cancel during rendering. Once **Finishing export** starts saving the final files, wait for the result and check the path shown. If a shutdown interrupts this step, check the destination for a **ScriptCut Recovery** folder. It can contain the finished media, subtitles or both. Check the files before moving them, and keep the titles together. A new export leaves that folder alone.
 
 ## Save Projects
 

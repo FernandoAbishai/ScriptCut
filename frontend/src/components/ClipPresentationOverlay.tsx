@@ -3,7 +3,7 @@ import type { DeletedRange, EditOperation, Word } from '../types/project';
 import {
   ASS_PREVIEW_REFERENCE_HEIGHT,
   chunkClipCaptionWords,
-  getActiveCaptionChunk,
+  getActiveCaptionChunks,
   getActiveKaraokeWord,
   getCaptionPreviewGeometry,
   getEffectiveCaptionAnimation,
@@ -59,9 +59,8 @@ export default function ClipPresentationOverlay({
     [deletedRanges, editOperations, preview, words],
   );
   const chunks = useMemo(() => chunkClipCaptionWords(visibleWords, style), [style, visibleWords]);
-  const activeChunk = getActiveCaptionChunk(chunks, currentTime);
+  const activeChunks = getActiveCaptionChunks(chunks, currentTime);
   const animation = style ? getEffectiveCaptionAnimation(style) : 'none';
-  const activeWord = animation === 'karaoke' ? getActiveKaraokeWord(activeChunk, currentTime) : null;
   const geometry = style ? getCaptionPreviewGeometry(style, frameHeight) : null;
 
   useEffect(() => {
@@ -84,31 +83,36 @@ export default function ClipPresentationOverlay({
 
   return (
     <div className="pointer-events-none absolute inset-0" aria-label="Clip caption preview">
-      {style && activeChunk && geometry && (
+      {style && activeChunks.length > 0 && geometry && (
         <div
-          className="absolute inset-x-0 flex justify-center px-2"
+          className="absolute inset-x-0 flex flex-col items-center gap-1 px-2"
           style={getCaptionPositionStyle(style.position, geometry.marginV)}
         >
-          <div
-            key={`${activeChunk.start}-${activeChunk.end}-${animation}`}
-            className={`max-w-[88%] rounded px-2 py-1 text-center leading-tight ${animation === 'pop' ? 'clip-caption-pop' : ''}`}
-            style={{
-              color: style.fontColor,
-              backgroundColor: style.backgroundColor,
-              fontFamily: style.fontName,
-              fontSize: `${geometry.fontSize}px`,
-              fontWeight: style.bold ? 800 : 500,
-            }}
-          >
-            {activeChunk.words.map((word) => (
-              <span
-                key={`${word.sourceIndex}-${word.start}`}
-                style={{ color: word.sourceIndex === activeWord?.sourceIndex ? style.highlightColor || style.fontColor : undefined }}
+          {activeChunks.map((activeChunk) => {
+            const activeWord = animation === 'karaoke' ? getActiveKaraokeWord(activeChunk, currentTime) : null;
+            return (
+              <div
+                key={`${activeChunk.words[0].sourceIndex}-${activeChunk.start}-${activeChunk.end}-${animation}`}
+                className={`max-w-[88%] rounded px-2 py-1 text-center leading-tight ${animation === 'pop' ? 'clip-caption-pop' : ''}`}
+                style={{
+                  color: style.fontColor,
+                  backgroundColor: style.backgroundColor,
+                  fontFamily: style.fontName,
+                  fontSize: `${geometry.fontSize}px`,
+                  fontWeight: style.bold ? 800 : 500,
+                }}
               >
-                {word.word}{' '}
-              </span>
-            ))}
-          </div>
+                {activeChunk.words.map((word) => (
+                  <span
+                    key={`${word.sourceIndex}-${word.start}`}
+                    style={{ color: word.sourceIndex === activeWord?.sourceIndex ? style.highlightColor || style.fontColor : undefined }}
+                  >
+                    {word.word}{' '}
+                  </span>
+                ))}
+              </div>
+            );
+          })}
         </div>
       )}
     </div>

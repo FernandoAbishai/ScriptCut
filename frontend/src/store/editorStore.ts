@@ -319,7 +319,7 @@ export const useEditorStore = create<EditorState & EditorActions>()(
         if (isClipTimelineMutationBlocked()) return;
 
         const alreadyCut = new Set(deletedRanges.flatMap((range) => range.wordIndices));
-        const sorted = [...new Set(indices)].filter((index) => !alreadyCut.has(index))
+        const sorted = [...new Set(indices)]
           .filter((index) => Number.isInteger(index) && index >= 0 && index < words.length)
           .sort((a, b) => a - b);
         if (sorted.length === 0) return;
@@ -330,13 +330,17 @@ export const useEditorStore = create<EditorState & EditorActions>()(
         let prev = sorted[0];
 
         const flush = () => {
+          // Group the requested selection first. A previous cut inside a
+          // phrase must not leave the pauses on either side in the edit.
+          const wordIndices = Array.from({ length: prev - start + 1 }, (_, i) => start + i);
+          if (wordIndices.every((index) => alreadyCut.has(index))) return;
           const id = createUniqueEditId('dr', usedIds);
           usedIds.add(id);
           ranges.push({
             id,
             start: words[start].start,
-            end: words[prev].end,
-            wordIndices: Array.from({ length: prev - start + 1 }, (_, i) => start + i),
+            end: wordIndices.reduce((latest, index) => Math.max(latest, words[index].end), words[prev].end),
+            wordIndices,
           });
         };
 
@@ -350,6 +354,7 @@ export const useEditorStore = create<EditorState & EditorActions>()(
           }
         }
         flush();
+        if (ranges.length === 0) return;
 
         set({
           deletedRanges: [...deletedRanges, ...ranges],

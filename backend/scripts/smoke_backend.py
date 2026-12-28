@@ -32,6 +32,21 @@ class BackendSmokeTests(unittest.TestCase):
         self.assertFalse(is_authorized_local_api_request("smoke-token", "wrong-token"))
         self.assertTrue(is_authorized_local_api_request("smoke-token", "smoke-token"))
 
+    def test_caption_filter_detection_handles_both_ffmpeg_flag_widths(self) -> None:
+        self.addCleanup(video_editor.supports_ass_subtitles.cache_clear)
+        for listing, expected in (
+            (" .. ass              V->V       Render ASS subtitles", True),
+            (" ... ass             V->V       Render ASS subtitles", True),
+            (" TS overlay          VV->V      Overlay", False),
+            (" ... subtitles       V->V       Render text subtitles", False),
+        ):
+            with self.subTest(listing=listing):
+                video_editor.supports_ass_subtitles.cache_clear()
+                probe = subprocess.CompletedProcess([], 0, stdout=listing, stderr="")
+                with patch.object(video_editor, "_find_ffmpeg", return_value="ffmpeg"), \
+                        patch.object(video_editor.subprocess, "run", return_value=probe):
+                    self.assertEqual(video_editor.supports_ass_subtitles(), expected)
+
     def test_sidecar_export_uses_caption_line_length(self) -> None:
         captured: dict[str, str] = {}
 

@@ -1,6 +1,10 @@
 """Finish an export beside its destination without overwriting existing work."""
 
+import errno
+import hashlib
 import os
+import unicodedata
+from contextlib import suppress
 from pathlib import Path
 
 from services.video_editor import _container_args, _run_ffmpeg
@@ -38,36 +42,121 @@ def embed_chapters(render: Path, metadata: str, progress_callback=None) -> Path:
     return tagged
 
 
-def deliver_render(render: Path, sidecar: Path | None, destination: Path) -> tuple[Path, Path | None]:
-    """Reserve a common stem for the pair, even across concurrent export jobs.
+# A player may pick up subtitles for *any* same-stem media. This namespace
+# also protects imported tracks and manually supplied captions.
+_MEDIA_AND_TEXT = {".mp4", ".m4v", ".mov", ".webm", ".avi", ".mkv", ".wav", ".m4a",
+                   ".mp3", ".flac", ".srt", ".vtt", ".ass"}
 
-    Staging is on the destination volume. Replace each reservation only once the
-    files are complete. Move the video last, and roll back our new files on error.
+
+def _stem_key(file: Path) -> str:
+    return unicodedata.normalize("NFC", file.stem).casefold()
+
+
+def _recovery_folder(output: Path) -> Path:
+    key = _stem_key(output)
+    if len(os.fsencode(key)) > 220:
+        key = hashlib.sha256(os.fsencode(key)).hexdigest()[:24]
+    return output.parent / f"ScriptCut Recovery - {key}"
+
+
+def _owns(target: Path, identity: os.stat_result) -> bool:
+    try:
+        return os.path.samestat(identity, target.lstat())
+    except FileNotFoundError:
+        return False
+
+
+def _publish_file(source: Path, target: Path) -> None:
+    """Expose a complete file, including on removable volumes without links."""
+    try:
+        os.link(source, target)
+        return
+    except OSError as error:
+        if error.errno not in (errno.EPERM, errno.EOPNOTSUPP, errno.ENOSYS, errno.EXDEV):
+            raise
+    # The staged copy remains in the recovery folder until the rename.
+    fd = os.open(target, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+    try:
+        reservation = os.fstat(fd)
+    finally:
+        os.close(fd)
+    if not _owns(target, reservation):
+        raise FileExistsError(str(target))
+    try:
+        os.replace(source, target)
+    except BaseException:
+        if _owns(target, reservation):
+            target.unlink()
+        raise
+
+
+def _publish_pair(media: Path, output: Path, text: Path | None) -> None:
+    identity = media.stat()
+    _publish_file(media, output)
+    if text is None:
+        return
+    try:
+        _publish_file(text, output.with_suffix(".srt"))
+    except BaseException:
+        # Keep an unrelated replacement intact, even when caption delivery failed.
+        if _owns(output, identity):
+            if media.exists():
+                output.unlink()
+            else:
+                os.replace(output, media)
+        raise
+
+
+def deliver_render(render: Path, sidecar: Path | None, destination: Path) -> tuple[Path, Path | None]:
+    """Claim a common stem across formats and expose media before captions.
+
+    The claim also serves as a recovery folder. A worker killed between links
+    leaves the complete pair together. New jobs never reuse that folder.
     """
     for staged in (render, sidecar):
         if staged is not None and (not staged.is_file() or not staged.stat().st_size):
             raise RuntimeError("The export engine did not produce a complete file.")
 
+    parent = destination.parent
+    occupied = {_stem_key(entry) for entry in parent.iterdir() if entry.suffix.lower() in _MEDIA_AND_TEXT}
     for number in range(1, 10001):
         output = destination if number == 1 else destination.with_stem(f"{destination.stem} ({number})")
-        captions = output.with_suffix(".srt")
-        # An orphaned SRT would be picked up automatically by some players.
-        if os.path.lexists(captions):
+        key = _stem_key(output)
+        if key in occupied:
             continue
-        reserved: list[Path] = []
+        recovery = _recovery_folder(output)
         try:
-            for target in ([output, captions] if sidecar else [output]):
-                fd = os.open(target, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
-                reserved.append(target)
-                os.close(fd)
-            if sidecar:
-                os.replace(sidecar, captions)
-            os.replace(render, output)
-            reserved.clear()
-            return output, captions if sidecar else None
+            recovery.mkdir(mode=0o700)
         except FileExistsError:
             continue
+        media = recovery / output.name
+        text = media.with_suffix(".srt") if sidecar else None
+        complete = False
+        try:
+            # The previous claimant may have finished since the first scan.
+            if any(entry.suffix.lower() in _MEDIA_AND_TEXT and _stem_key(entry) == key
+                   for entry in parent.iterdir()):
+                continue
+            os.replace(render, media)
+            if sidecar and text:
+                os.replace(sidecar, text)
+            try:
+                _publish_pair(media, output, text)
+            except FileExistsError:
+                # An external writer won a race. Retry only with both originals.
+                if media.exists() and (text is None or text.exists()):
+                    continue
+                raise
+            complete = True
+            return output, output.with_suffix(".srt") if sidecar else None
         finally:
-            for target in reserved:
-                target.unlink(missing_ok=True)
+            for staged, original in ((media, render), (text, sidecar)):
+                if staged and original and staged.exists():
+                    if complete:
+                        with suppress(OSError):
+                            staged.unlink()
+                    else:
+                        os.replace(staged, original)
+            with suppress(OSError):
+                recovery.rmdir()
     raise FileExistsError("Too many exports with this name. Choose another filename.")

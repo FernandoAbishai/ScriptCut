@@ -33,7 +33,7 @@ def supports_ass_subtitles() -> bool:
         return False
 
     return any(
-        re.match(r"^\s*[.A-Z]{2}\s+ass\s", line)
+        re.match(r"^\s*[.A-Z]{2,3}\s+ass\s+V->V\b", line)
         for line in (result.stdout or "").splitlines()
     )
 

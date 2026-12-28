@@ -8,7 +8,7 @@ import tempfile
 import unittest
 import wave
 from pathlib import Path
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
@@ -59,6 +59,25 @@ class WaveformTests(unittest.IsolatedAsyncioTestCase):
         self.request.is_disconnected.return_value = True
         with self.assertRaises(ConnectionAbortedError):
             await asyncio.wait_for(extract_peaks(self.path, 4, self.request.is_disconnected), timeout=5)
+
+    async def test_stalled_read_is_reaped_when_request_goes_away(self):
+        stalled = asyncio.Event()
+        process = Mock(returncode=None)
+        process.stdout = asyncio.StreamReader()
+        process.communicate = AsyncMock(return_value=(b"", None))
+
+        async def disconnected():
+            if stalled.is_set():
+                return True
+            stalled.set()
+            return False
+
+        with patch("services.waveform.find_ffmpeg", return_value="ffmpeg"), \
+                patch("services.waveform.asyncio.create_subprocess_exec", AsyncMock(return_value=process)):
+            with self.assertRaises(ConnectionAbortedError):
+                await asyncio.wait_for(extract_peaks(self.path, 4, disconnected), timeout=2)
+        process.kill.assert_called_once()
+        process.communicate.assert_awaited_once()
 
     async def test_invalid_duration(self):
         for value in [0, -1, float("nan"), float("inf"), 86401]:

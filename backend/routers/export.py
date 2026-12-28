@@ -339,6 +339,9 @@ def run_export(req: ExportRequest, progress_callback=None):
             progress(92, "Embedding chapters")
             final_render = embed_chapters(final_render, metadata, progress_callback)
         progress(97, "Finishing export")
+        begin_commit = getattr(progress_callback, "begin_commit", None)
+        if begin_commit:
+            begin_commit()
         delivered, subtitle = deliver_render(final_render, Path(srt_path) if srt_path else None, destination)
         if delivered != destination:
             warnings.append(f"An earlier file uses that name. Saved this export as {delivered.name}.")

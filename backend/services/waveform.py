@@ -30,6 +30,25 @@ async def extract_peaks(
     """
     if not math.isfinite(duration) or duration <= 0 or duration > 86400:
         raise ValueError("Invalid waveform duration")
+    if await disconnected():
+        raise ConnectionAbortedError("Waveform request closed")
+
+    # ASGI does not guarantee request cancellation on a dropped connection.
+    # Poll independently of stdout, including during a stalled PCM read.
+    reader = asyncio.create_task(_read_peaks(path, duration))
+    try:
+        while not reader.done():
+            done, _ = await asyncio.wait({reader}, timeout=0.2)
+            if not done and await disconnected():
+                raise ConnectionAbortedError("Waveform request closed")
+        return reader.result()
+    finally:
+        if not reader.done():
+            reader.cancel()
+        await asyncio.gather(reader, return_exceptions=True)
+
+
+async def _read_peaks(path: Path, duration: float) -> list[int]:
     total = max(1, round(duration * _SAMPLE_RATE))
     count = min(MAX_PEAKS, total)
     binary = await asyncio.to_thread(find_ffmpeg)
@@ -45,8 +64,6 @@ async def extract_peaks(
     cursor = 0
     try:
         for index in range(count):
-            if index % 64 == 0 and await disconnected():
-                raise ConnectionAbortedError("Waveform request closed")
             boundary = (index + 1) * total // count
             try:
                 data = await process.stdout.readexactly(2 * (boundary - cursor))

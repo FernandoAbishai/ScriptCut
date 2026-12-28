@@ -81,8 +81,10 @@ export function buildEditedText(
       || /[.!?…。！？]["')”’»]*$/u.test(previous.text);
     priorSpeaker = word.speaker;
     if (end <= start) continue;
-    if (newCue && (!previous || end > previous.end)) {
-      cues.push({ start: Math.max(start, previous?.end ?? 0), end, text });
+    // Independent speaker cues may overlap. Never push a second voice
+    // behind the first one or merge it just because its line ends earlier.
+    if (newCue) {
+      cues.push({ start, end, text });
       cueSpan = lastSpan;
       cueWordCount = 1;
     } else {

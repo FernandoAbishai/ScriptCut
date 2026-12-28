@@ -1,30 +1,22 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { dirname, resolve } from 'node:path';
+import { createServer } from 'vite';
 
-const require = createRequire(import.meta.url);
-const ts = require('typescript');
 const __dirname = dirname(fileURLToPath(import.meta.url));
-const sourcePath = resolve(__dirname, '../src/utils/clipPresentation.ts');
-const source = readFileSync(sourcePath, 'utf8');
-const compiled = ts.transpileModule(source, {
-  compilerOptions: {
-    module: ts.ModuleKind.CommonJS,
-    target: ts.ScriptTarget.ES2020,
-  },
+const server = await createServer({
+  root: resolve(__dirname, '..'), logLevel: 'error',
+  server: { middlewareMode: true, hmr: false, watch: null }, optimizeDeps: { noDiscovery: true },
 });
-const module = { exports: {} };
-const run = new Function('exports', 'module', 'require', compiled.outputText);
-run(module.exports, module, require);
+const presentation = await server.ssrLoadModule('/src/utils/clipPresentation.ts').finally(() => server.close());
 
 const {
   ASS_PREVIEW_REFERENCE_HEIGHT,
   buildClipPresentationPreview,
   chunkClipCaptionWords,
   clampReframe,
-  getActiveCaptionChunk,
+  getActiveCaptionChunks,
   getActiveKaraokeWord,
   getCaptionPreviewGeometry,
   getCapturedSourceAspectRatio,
@@ -32,7 +24,7 @@ const {
   getEffectiveCaptionAnimation,
   updateClipPresentationPreviewForDraft,
   getVisibleClipCaptionWords,
-} = module.exports;
+} = presentation;
 
 const captionStyle = {
   preset: 'creator',
@@ -137,12 +129,29 @@ const visibleWords = getVisibleClipCaptionWords(
 assert.deepEqual(visibleWords.map((word) => word.word), ['one', 'three', 'five', 'six']);
 const chunks = chunkClipCaptionWords(visibleWords, captionStyle);
 assert.deepEqual(chunks.map((chunk) => chunk.words.map((word) => word.word)), [['one', 'three'], ['five', 'six']]);
-assert.equal(getActiveCaptionChunk(chunks, 0.9), chunks[0]);
-assert.equal(getActiveCaptionChunk(chunks, 1.3), null);
-assert.equal(getActiveCaptionChunk(chunks, 1.8), chunks[1]);
-assert.equal(getActiveCaptionChunk(chunks, 3), null);
+assert.deepEqual(getActiveCaptionChunks(chunks, 0.9), [chunks[0]]);
+assert.deepEqual(getActiveCaptionChunks(chunks, 1.3), []);
+assert.deepEqual(getActiveCaptionChunks(chunks, 1.8), [chunks[1]]);
+assert.deepEqual(getActiveCaptionChunks(chunks, 3), []);
 assert.equal(getActiveKaraokeWord(chunks[0], 0.9).word, 'three');
 assert.equal(getActiveKaraokeWord(chunks[0], 3), null);
+
+const earlierCut = getVisibleClipCaptionWords([
+  { word: 'one', start: 0, end: 0.5 }, { word: 'removed', start: 0.5, end: 7.2 },
+  { word: 'two', start: 7.2, end: 7.8 },
+], { startWordIndex: 0, endWordIndex: 2, startTime: 0.1, endTime: 7.7 },
+[{ start: 0.5, end: 7.2, wordIndices: [1] }]);
+const joined = chunkClipCaptionWords(earlierCut, captionStyle);
+assert.equal(joined.length, 1);
+assert.deepEqual([joined[0].start, joined[0].end], [0.1, 7.7]);
+assert.equal(getActiveKaraokeWord(joined[0], 7.4).word, 'two');
+const together = chunkClipCaptionWords([
+  { word: 'Alpha', speaker: 'A', start: 0, end: 2 },
+  { word: 'Bravo', speaker: 'B', start: 0.25, end: 0.75 },
+]);
+assert.deepEqual(getActiveCaptionChunks(together, 0.5), together);
+assert.deepEqual(getActiveCaptionChunks(together, 0.75), [together[0]]);
+assert.deepEqual(getActiveCaptionChunks(together, NaN), []);
 
 const naturalChunks = chunkClipCaptionWords([
   { word: '¿Listo?»', start: 0, end: 1.1 }, { word: 'Ahora', start: 1.1, end: 1.35 },

@@ -59,7 +59,7 @@ class SpokenMediaDelivery(unittest.TestCase):
         # even when Apple's native decoder failed with ExtAudioFileRead -50.
         for suffix in ("mp4", "mov"):
             with self.subTest(format=suffix):
-                output = self.render(SAMPLE, "Montaje." + suffix,
+                output = self.render(SAMPLE, f"Montaje-{suffix}.{suffix}",
                                      keep_segments=[{"start": 0.28, "end": 8.583333}],
                                      chapters=[{"start_ms": 2980, "title": "Historia"}])
                 info = inspect(output)
@@ -126,6 +126,34 @@ class SpokenMediaDelivery(unittest.TestCase):
         self.assertEqual(info["chapters"][1]["tags"]["title"], "Segunda parte")
         self.assertEqual({s["codec_name"] for s in info["streams"]}, {"vp9", "opus"})
         self.assertAlmostEqual(float(info["format"]["duration"]), 0.8, delta=0.08)
+
+    def test_caption_delivery_matches_installed_filter_and_reaches_output(self):
+        # Exercise a real render. The bottom quarter of this waveform is a
+        # plain dark background until the white subtitle comes into view.
+        listing = ffmpeg("-filters").decode()
+        can_burn = any(line.split()[1:3] == ["ass", "V->V"] for line in listing.splitlines())
+        output = self.folder / "Subtítulos.mp4"
+        result = run_export(ExportRequest(
+            input_path=str(self.voice), output_path=str(output), resolution="720p", aspectRatio="square",
+            keep_segments=[{"start": 0.5, "end": 2.0}], captions="burn-in", mode="reencode",
+            words=[{"word": "Edición local", "start": 1, "end": 1.8}],
+            captionStyle={"fontSize": 64, "position": "bottom", "fontColor": "#ffffff"},
+        ))
+        if not can_burn:
+            self.assertIn("sidecar", result["warnings"][0])
+            self.assertIn("Edición local", Path(result["srt_path"]).read_text())
+            return
+        self.assertFalse(result.get("srt_path"))
+        self.assertFalse(result.get("warnings"))
+
+        def bright_pixels(time):
+            frame = ffmpeg("-ss", time, "-i", str(output), "-frames:v", "1", "-vf",
+                           "crop=iw:ih/4:0:ih*0.75", "-pix_fmt", "gray", "-f", "rawvideo", "-")
+            self.assertEqual(len(frame), 720 * 180)
+            return sum(value >= 190 for value in frame)
+
+        self.assertLess(bright_pixels("0.15"), 10)
+        self.assertGreater(bright_pixels("0.90"), 200)
 
     def test_invalid_wav_options_fail_before_delivery(self):
         with self.assertRaisesRegex(ValueError, "WAV"):
