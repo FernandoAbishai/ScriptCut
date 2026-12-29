@@ -8,9 +8,9 @@ ScriptCut lets you edit spoken video by editing the transcript. Delete words to 
 
 ## Install the App
 
-1. Use a macOS Apple Silicon Mac (M1 or newer).
+1. Check your Mac chip and macOS version against [Platform Support](./PLATFORM_SUPPORT.md).
 2. [Find the official Apple Silicon DMG and its release notes](https://github.com/FernandoAbishai/ScriptCut/releases).
-3. Open the DMG and move ScriptCut to Applications.
+3. [Verify the download](./VERIFY_RELEASE.md), open the DMG and move ScriptCut to Applications.
 4. Launch ScriptCut. If macOS blocks the first launch, use **System Settings → Privacy & Security → Open Anyway** after confirming you downloaded the official file.
 
 The supported self-contained public-alpha path includes the application runtime, Python runtime, core dependencies, FFmpeg, and FFprobe. Check the release notes for the installer’s platform support, signing and runtime details. ScriptCut downloads and verifies the baseline transcription model on first transcription, then can reuse that verified local model.
@@ -99,6 +99,25 @@ You can cancel during rendering. Once **Finishing export** starts saving the fin
 Use **Save Project** or **⌘S** to save a `.scriptcut` file. Keep the source media in place. Projects reference the recording and preserve transcript edits, chapter markers, clip drafts, settings and optional publishing copy. Older projects open without chapters. Keep a copy before editing across versions because an older build may drop new fields when saving.
 
 Use the home icon to return to projects. Removing a recent entry leaves its file on disk. Desktop autosaves can recover interrupted work the next time you open the media. Save a named project for work you want to archive.
+
+## Keyboard shortcuts
+
+| Key | Action |
+|-----|--------|
+| Space | Play / Pause |
+| J / K / L | Back 2 seconds / Pause and reset speed / Play faster |
+| ← / → | Seek ±5 seconds, or move by word in the transcript |
+| Shift + ← / → | Extend a transcript selection |
+| Enter | Correct one selected word |
+| Ctrl+F / Cmd+F | Search the transcript |
+| M | Add a chapter at the playhead |
+| [ / ] | Jump to the start / end |
+| Delete | Delete selected words |
+| Ctrl+Z / Cmd+Z | Undo |
+| Ctrl+Shift+Z / Cmd+Shift+Z | Redo |
+| Ctrl+S / Cmd+S | Save project |
+| Ctrl+E / Cmd+E | Export |
+| ? | Shortcut cheatsheet |
 
 ## Browser Mode
 

@@ -62,6 +62,8 @@ function main() {
   if (!dmgPath || !dmgPath.endsWith('.dmg') || !fs.existsSync(dmgPath)) fail('candidate DMG path is missing');
   verifyApp(appPath);
   verifyPackagedApp(appPath);
+  const { declared, minimum } = require('./distribution/native').inspect(appPath);
+  if (declared !== minimum) fail(`Info.plist declares ${declared}, packaged tools require ${minimum}`);
   const resources = path.join(appPath, 'Contents', 'Resources');
   for (const relative of [
     'backend',
@@ -74,6 +76,10 @@ function main() {
     'THIRD_PARTY_NOTICES.md',
     'ACKNOWLEDGEMENTS.md',
     'LICENSES/CutScript-MIT.txt',
+    'LICENSES/desktop/inventory.json',
+    'LICENSES/desktop/electron/LICENSE',
+    'LICENSES/desktop/electron/LICENSES.chromium.html',
+    'bin/darwin-arm64/notices/inventory.json',
   ]) {
     if (!fs.existsSync(path.join(resources, relative))) fail(`candidate resource missing: ${relative}`);
   }

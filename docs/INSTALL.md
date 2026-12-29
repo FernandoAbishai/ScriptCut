@@ -1,24 +1,38 @@
 # Install ScriptCut
 
-ScriptCut is a local-first Electron app with a React frontend and FastAPI backend.
+## Download the Mac app
 
-## Recommended public beta install
+[Check the Mac requirements and download the featured build](../README.md) or choose another published prerelease in the official [GitHub Releases feed](https://github.com/FernandoAbishai/ScriptCut/releases). Each release lists its DMG, checksum, notes, manifest and attestations. Use the version with the features and system requirements you need.
 
-For external beta use, choose the intended public prerelease from the official
-[ScriptCut Releases feed](https://github.com/FernandoAbishai/ScriptCut/releases).
-Record the exact release/tag you use in the [beta qualification record](./BETA_QUALIFICATION.md).
+1. In **Apple menu → About This Mac**, check that **Chip** says Apple M1 or later and check your macOS version against [Platform Support](./PLATFORM_SUPPORT.md). The installer filename ends in `-arm64.dmg`.
+2. [Verify the downloaded file](./VERIFY_RELEASE.md). Open the DMG, drag **ScriptCut** to **Applications**, eject the disk image and open the installed app.
+3. This alpha uses an ad hoc signature without Apple Developer ID or notarization. If macOS blocks first launch, inspect the download before deciding whether to use **System Settings → Privacy & Security → Open Anyway**. Stop if the checksum differs or the warning reports malware.
+4. Choose **Try sample project** for a first edit without a model download. The first transcription of your own file downloads and verifies Whisper Base. An AI provider is not required for local transcription, manual editing, finding clips locally or export.
 
-1. Choose the intended published prerelease from the official feed and download its macOS Apple Silicon (arm64) DMG.
-2. Open the DMG, install ScriptCut, and select a workflow when the app is ready.
-3. If macOS blocks the first launch, use **System Settings → Privacy & Security → Open Anyway** after confirming that the DMG came from the official ScriptCut Releases feed.
+A qualifying self-contained release includes Python, core dependencies, FFmpeg and FFprobe. Older alpha releases may predate this packaging. See the [first export guide](./FIRST_EXPORT.md) and [external beta walkthrough](./EXTERNAL_BETA.md). Keep the exact release tag when [reporting an issue](https://github.com/FernandoAbishai/ScriptCut/issues/new?template=beta_feedback.yml).
 
-Use the selected release page for its notes, checksums, manifest, and attestations. The feed's published release state is the authority for which public alpha is current. The [external beta contract](./EXTERNAL_BETA.md) defines the supported environment and the [First Export Guide](./FIRST_EXPORT.md) shows the creator workflow.
+## Homebrew
 
-The supported self-contained public-alpha path bundles portable Python, the pinned core runtime, FFmpeg, and FFprobe. ScriptCut manages the baseline transcription model on first use; creators do not install system Python, pip, FFmpeg, or a virtual environment for a qualifying packaged release. The app uses an ad-hoc code signature for package integrity, but is not signed with Apple Developer ID or notarized, so the macOS approval step above may be required. Older alpha releases may predate this runtime; check the individual release notes and manifest.
+Use this alternative if you already use Homebrew on Apple Silicon and have not installed the app by hand. The [ScriptCut cask](../Casks/scriptcut.rb) downloads the same official DMG and checks its SHA-256. The macOS first-launch warning still applies.
 
-An AI provider is not required for the core transcript editing, manual clip, or export path.
+Homebrew can run code from third-party taps. Review the [cask](../Casks/scriptcut.rb) and [Homebrew’s trust guidance](https://docs.brew.sh/Tap-Trust) first. The explicit URL points Homebrew to this repository. Trust only this cask if you choose to proceed.
 
-Read [Platform Support](./PLATFORM_SUPPORT.md) for the current support matrix. For source development, use the setup below.
+```sh
+brew tap fernandoabishai/scriptcut https://github.com/FernandoAbishai/ScriptCut.git
+brew trust --cask fernandoabishai/scriptcut/scriptcut
+brew install --cask fernandoabishai/scriptcut/scriptcut
+```
+
+## Updating ScriptCut
+
+Save your work, keep a backup of the `.scriptcut` project and original recordings, and quit ScriptCut. The project refers to the original media. Keep those files in place. Use the same installation method for updates.
+
+- **DMG.** Verify the new download. Replace the app in Applications and eject the image.
+- **Homebrew.** Run `brew update`, then `brew upgrade --cask fernandoabishai/scriptcut/scriptcut`. Homebrew follows the version pinned in the cask. It can lag behind a newly posted release.
+
+Open a copy with **Open Project**. Preview a cut, check the chapter list and export a short section before continuing a large job. Keep the previous installer and project backup until satisfied. If you return to an earlier build, reopen the backup. Saving a newer project in an old build can drop chapters and other settings.
+
+To remove a Homebrew installation, quit the app and run `brew uninstall --cask fernandoabishai/scriptcut/scriptcut`. The cask does not remove projects, media, preferences or models. For a manual installation, move only **ScriptCut.app** to the Trash.
 
 ## Source Development Requirements
 

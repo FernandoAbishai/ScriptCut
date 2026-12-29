@@ -1,250 +1,78 @@
-# ScriptCut
+<p align="center">
+  <img src="frontend/public/brand/scriptcut-wordmark.svg" width="280" alt="ScriptCut" />
+</p>
+
+<h1 align="center">Edit video by editing the transcript</h1>
 
 <p align="center">
-  <img src="frontend/public/brand/scriptcut-wordmark.svg" width="360" alt="ScriptCut" />
+  Cut a sentence from a recording, turn a chapter into a short clip, or save the finished audio.<br />
+  ScriptCut runs on your Mac. The open-source editor is free to use without an account.
 </p>
 
-> Edit spoken video like a document. Turn long recordings into finished videos and social-ready clips.
-
-ScriptCut is an open-source, local-first desktop video production tool for YouTube creators, podcasters, educators, founders, interview creators, streamers, and anyone repurposing spoken recordings.
-
-## Download ScriptCut
-
-<p>
-  <a href="https://github.com/FernandoAbishai/ScriptCut/releases"><img src="https://img.shields.io/badge/Download%20for%20macOS%20%E2%80%94%20Apple%20Silicon-2f81f7?style=for-the-badge" alt="Download for macOS — Apple Silicon" /></a>
-  <a href="docs/VERIFY_RELEASE.md">Verify your download</a>
+<p align="center">
+  <strong><a href="https://github.com/FernandoAbishai/ScriptCut/releases/download/v1.0.0-alpha.1/ScriptCut-v1.0.0-alpha.1-arm64.dmg">Download ScriptCut for Mac ↓</a></strong>
+  &nbsp; · &nbsp; <a href="https://blog.triherm.com/ScriptCut/">Try a cut in your browser</a>
+  &nbsp; · &nbsp; <a href="README.es.md">Español</a>
+  &nbsp; · &nbsp; <a href="docs/FIRST_EXPORT.md">First export</a>
+  &nbsp; · &nbsp; <a href="docs/INSTALL.md#homebrew">Homebrew</a>
 </p>
 
-The public alpha is available for Apple Silicon Macs. Choose the intended prerelease in the official [GitHub Releases feed](https://github.com/FernandoAbishai/ScriptCut/releases) and use its notes to check the version and signing status. The supported packaged app opens without Terminal setup. Record the exact tag when testing a release.
+<p align="center">
+  Apple Silicon · macOS 15+ · <a href="https://github.com/FernandoAbishai/ScriptCut/releases/tag/v1.0.0-alpha.1">v1.0.0-alpha.1</a> · 278 MB<br />
+  Ad hoc signature, no Apple notarization. <a href="https://blog.triherm.com/ScriptCut/#verify">Check the DMG locally</a> before launching.
+</p>
 
-## Install in 3 steps
+![ScriptCut on Mac with “Well,” cut from the recording, the next sentence selected and three chapter markers on the waveform](docs/assets/scriptcut-1-transcript.png)
 
-1. Open the intended prerelease in the Releases feed and download its Apple Silicon DMG.
-2. Open it and move **ScriptCut** to **Applications**.
-3. Launch **ScriptCut** from Applications.
+## Make a cut with the sample
 
-If macOS blocks the first launch, open **System Settings → Privacy & Security → Open Anyway**, then confirm the prompt. Use this only for the official ScriptCut download linked above. Do not disable Gatekeeper or run Terminal quarantine commands.
+1. [Verify the DMG](docs/VERIFY_RELEASE.md), open it and drag **ScriptCut** to **Applications**. If macOS blocks the app, use **System Settings → Privacy & Security → Open Anyway** only for the verified official copy you trust.
+2. Choose **Try sample project**. Select **Well,** and press <kbd>Delete</kbd>. Press <kbd>Space</kbd> to hear the cut. Use **Review cuts** to bring the word back.
+3. Select **Keep the moment that tells the story.** Choose **Draft clip** to preview a shorter version, or **Export → Export Video** to save the full edit.
 
-For a short walkthrough, see [Make Your First Edit](docs/USER_GUIDE.md#make-your-first-edit).
+The [sample](samples/transcript-basics) works offline. The first transcription of your own recording downloads and verifies Whisper Base (about 145 MB). Later sessions can use that model offline. An AI provider is not required for editing, local clip suggestions or export.
 
-For the external beta contract, qualification record, and focused feedback path, see [External Beta](docs/EXTERNAL_BETA.md), [Beta Qualification](docs/BETA_QUALIFICATION.md), and [Beta feedback / bug report](https://github.com/FernandoAbishai/ScriptCut/issues/new?template=beta_feedback.yml).
+## What you can make
 
-## What to expect on first use
+| Start with | In ScriptCut | Take away |
+| --- | --- | --- |
+| An interview or tutorial | Double-click a word to correct it. Press <kbd>M</kbd> to mark a chapter. | A full video with chapter times adjusted to your cuts. |
+| A long recording | **Create Clips → Find clips locally** suggests 15, 30 or 60 second edits based on pauses and sentences. Review the crop and save a preset. | A batch of vertical, square or original-frame clips. |
+| A voice recording | Edit a WAV, M4A, MP3 or FLAC by selecting words. | A 48 kHz WAV or a video with an animated waveform. |
+| A finished edit | Choose **Export text**. | TXT, SRT, WebVTT or a chapter list. This DMG delivers video captions as a separate SRT file. |
 
-The supported self-contained public-alpha path includes the application runtime, Python runtime, core dependencies, FFmpeg, and FFprobe. No separate Python or FFmpeg setup is required for this packaged release. Older alpha releases may predate this self-contained path; check their release notes before downloading an older build.
+<details>
+<summary>See the clip and export workspaces</summary>
 
-Before the first transcription, ScriptCut downloads and verifies the baseline transcription model. Later baseline transcriptions can reuse that verified local model. An AI provider is not required for core transcript editing or export.
+![Preparing a clip from a chapter, with its timing, crop and caption options](docs/assets/scriptcut-1-clips.png)
 
-## What ScriptCut does
+![Exporting the edited video with chapter markers and separate subtitles](docs/assets/scriptcut-1-workspace.png)
 
-Choose **Try sample project** to make a first cut before downloading a transcription model. Select “Well,”, press Delete and play the edit. Save the full video, make a short clip from the next sentence, or take the timed subtitles into another editor.
+</details>
 
-The guide and screenshot below follow the 1.0 workspace. Check the [release notes](https://github.com/FernandoAbishai/ScriptCut/releases) for features in a particular build.
+[User guide](docs/USER_GUIDE.md) · [Keyboard shortcuts](docs/USER_GUIDE.md#keyboard-shortcuts) · [What changed](CHANGELOG.md) · [Troubleshooting](docs/TROUBLESHOOTING.md)
 
-See [the Product Vision](docs/PRODUCT_VISION.md) for the canonical product direction.
+## Privacy, updates and support
 
-![ScriptCut with the sample project, a transcript cut, a selected sentence, three chapters and full video export options](docs/assets/scriptcut-1-workspace.png)
+- **Local editing.** The media, transcript edits and exports stay on your Mac in the core workflow. Optional AI actions can use Ollama or send the requested transcript or prompt context to a configured external provider.
+- **Updating.** Save your project and back up the `.scriptcut` file and original media. Quit ScriptCut and [replace the app](docs/INSTALL.md#updating-scriptcut). Older builds can drop chapters on save. Use the same update method you used to install.
+- **Compatibility.** The linked release is explicitly identified as self-contained. Python and FFmpeg are included. Older alpha releases may predate this packaging. Check the official [GitHub Releases feed](https://github.com/FernandoAbishai/ScriptCut/releases) and [platform support](docs/PLATFORM_SUPPORT.md) for other builds.
+- **Feedback.** [Report a problem](https://github.com/FernandoAbishai/ScriptCut/issues/new?template=beta_feedback.yml) with your release tag, Mac chip and macOS version. Keep private recordings, transcripts and keys out of public issues. [External beta walkthrough](docs/EXTERNAL_BETA.md).
 
-## The two primary workflows
+## Contributor quick start
 
-### Edit a Video
+Use Node.js 24, Python 3.11 and FFmpeg for source development. See [setup](docs/INSTALL.md#source-development-requirements) for environment options and [development](docs/DEVELOPMENT.md) for the repository layout and local API.
 
-**Edit spoken video by editing the transcript.** Double-click a word to correct its spelling. Cut, restore, mute or hide selected words from captions. Press **M** at the start of a section. After trimming, its chapter and subtitle times follow the edit. Export text as TXT, SRT or WebVTT, or include chapters in the full video.
-
-**Working with a voice recording?** Open WAV, M4A, MP3 or FLAC from the same editor. Export a cut as 48 kHz PCM WAV, or turn the recording into a video with an animated waveform and captions. You can also export the edited audio from a video.
-
-See [docs/USER_GUIDE.md](docs/USER_GUIDE.md) for the detailed creator walkthrough.
-
-### Create Clips
-
-**Find, review and export social-ready moments.** The current lifecycle is **Find → Review → Prepare → Export**. Choose **Find clips locally** for suggestions based on sentence breaks and pauses. You can also use a configured AI provider. Start from a chapter or choose **Draft clip** on selected words to go straight to **Prepare**.
-
-In **Prepare**, trim the range, preview the crop and choose captions. Save a preset on this device or copy its settings to other drafts. **Advanced export settings** such as resolution, format, enhance audio, and background removal are secondary controls. **Publishing copy is optional** and is not required to export. A successful export shows a creator-facing **Clip ready** result; when burn-in captions are unavailable, captions can be delivered as a matching `.srt` sidecar.
-
-## What works today
-
-- Word-level transcription through Parakeet TDT v3, WhisperX, or Whisper when the selected local engine is installed.
-- Transcript-based editing with edited playback, undo/redo, waveform/timeline synchronization, and speaker-aware operations when speaker labels are available.
-- AI-assisted edit plans, filler-word detection with review decisions, clip suggestions, editable clip drafts, clip readiness scoring, and generated clip metadata.
-- Source, vertical, and square exports with creator presets, reframe controls, optional Studio Sound audio cleanup, and optional background removal.
-- Word-level captions with caption styling. Depending on the FFmpeg build, captions are burned into the video or delivered as a matching `.srt` sidecar file; the export preflight shows the actual result.
-- Approved-clip batch export with per-draft progress, retry state, and a batch manifest in the desktop workflow.
-- `.scriptcut` project save/load, recent projects, serialized autosave, atomic project-file replacement, recovery snapshots, and compatibility with legacy `.aive` and `.cutscript` files.
-- Capability-scoped packaged media access and an exact packaged-renderer/main-frame IPC trust boundary for local desktop media operations.
-
-Some capabilities depend on optional local packages, model downloads, provider configuration, or the capabilities of the packaged FFmpeg build. The setup assistant and export preflight are the source of truth for a particular machine.
-
-## Local-first and AI behavior
-
-The desktop app runs an Electron shell with a local React interface, a local FastAPI backend, and FFmpeg for media work. Transcription and export use local tools by default where available.
-
-AI features can use local Ollama or configured OpenAI, Claude, or 9Router providers. Selecting an external provider can send the requested transcript or prompt context to that provider. ScriptCut does not require AI for core transcript editing or export, and this README does not make a blanket privacy claim beyond the configured workflow.
-
-See [Platform Support](docs/PLATFORM_SUPPORT.md) for the support matrix. Browser mode at `localhost:5173` is for development and testing; use the desktop app for native file access, persistent export folders, autosave, and Finder reveal actions.
-
-## For developers and contributors
-
-If a public release asset is not available, ScriptCut can be run from source using the contributor setup below. The complete release process is documented in [docs/RELEASE.md](docs/RELEASE.md).
-
-### Contributor quick start
-
-These steps are for running ScriptCut from the repository.
-
-### Prerequisites
-
-- Node.js 18+
-- Python 3.10 to 3.12
-- FFmpeg in `PATH` for source development. Desktop release builds include a bundled FFmpeg when prepared with `npm run release:ffmpeg`.
-- Optional: Ollama for local AI features
-
-Python 3.11 is recommended on Apple Silicon. Python 3.13 is not supported by the current transcription dependency stack.
-
-### macOS setup
-
-```bash
-brew install ffmpeg
-python3.11 -m venv .venv
-source .venv/bin/activate
-```
-
-To force a specific interpreter:
-
-```bash
-export SCRIPTCUT_PYTHON_PATH=/absolute/path/to/python
-```
-
-`CUTSCRIPT_PYTHON_PATH` is still supported for legacy setups, but `SCRIPTCUT_PYTHON_PATH` is preferred.
-
-### Install and run
-
-```bash
+```sh
 npm run setup
 npm run doctor
 npm run dev
 ```
 
-This starts the local backend, Vite frontend, and Electron desktop app together. For local desktop packaging, run:
+[Contribute](CONTRIBUTING.md) · [Creator tests](docs/DESKTOP_QA.md) · [Distribution](docs/DISTRIBUTION.md) · [Releases](docs/RELEASE.md) · [Security](SECURITY.md)
 
-```bash
-npm run dist:mac
-```
+## License and credits
 
-That creates a macOS DMG under `dist/`. See [docs/INSTALL.md](docs/INSTALL.md), [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md), and [CONTRIBUTING.md](CONTRIBUTING.md) for technical setup and contribution guidance.
+ScriptCut is open source under [AGPL-3.0-or-later](LICENSE). It began as a continuation of [DataAnts-AI/CutScript](https://github.com/DataAnts-AI/CutScript). Derived portions retain the [upstream MIT notice](LICENSES/CutScript-MIT.txt).
 
-To verify the backend separately:
-
-```bash
-npm run dev:backend
-curl -s http://127.0.0.1:8642/health
-```
-
-Expected response:
-
-```json
-{"status":"ok"}
-```
-
-## Project structure and technical reference
-
-```text
-scriptcut/
-├── electron/   # desktop shell, IPC, and local backend lifecycle
-├── frontend/   # React/Vite creator interface; creator features live under src/features/
-├── backend/    # FastAPI transcription, AI, caption, audio, and export services
-└── shared/     # project schema and shared contracts
-```
-
-The main technical pieces are Electron + React, a local FastAPI backend, Parakeet/WhisperX/Whisper transcription, and FFmpeg export. The Create Clips workflow is progressively isolated under `frontend/src/features/clips/` while stores, project schema, and backend authority remain explicit boundaries. The local API includes health, transcription, export, job lifecycle, AI helper, caption, audio, and background-capability endpoints. See the backend routers for the current endpoint contract.
-
-Project files are canonical JSON with `schema: "scriptcut.project.v1"` and `version: 1`. Manual saves and autosaves use the same serializer, with compatibility for legacy `.aive` and `.cutscript` files.
-
-### Local API surface
-
-| Method | Endpoint | Description |
-|--------|----------|-------------|
-| GET | `/health` | Health check |
-| POST | `/transcribe` | Transcribe media |
-| POST | `/jobs/transcribe` | Start a transcription job |
-| POST | `/export` | Export edited video |
-| POST | `/jobs/export` | Start an export job |
-| GET | `/jobs/{job_id}` | Read job progress, logs, result, or error |
-| POST | `/jobs/{job_id}/cancel` | Request job cancellation |
-| POST | `/jobs/{job_id}/retry` | Retry a failed or canceled job |
-| POST | `/ai/filler-removal` | Detect filler words |
-| POST | `/ai/create-clip` | Suggest clips |
-| POST | `/ai/clip-metadata` | Suggest title, hook, caption, and hashtags |
-| POST | `/ai/edit-plan` | Create a reviewable AI edit plan |
-| GET | `/ai/ollama-models` | List local Ollama models |
-| POST | `/ai/9router-models` | List models exposed by 9Router |
-| POST | `/captions` | Generate captions |
-| POST | `/audio/clean` | Noise reduction |
-| GET | `/audio/capabilities` | Audio processing availability |
-| GET | `/background/capabilities` | Background removal availability |
-
-Long-running jobs use `queued`, `running`, `canceling`, `succeeded`, `failed`, and `canceled` states. A canceled job is retryable after it reaches final `canceled` state.
-
-## Keyboard shortcuts
-
-| Key | Action |
-|-----|--------|
-| Space | Play / Pause |
-| J / K / L | Back 2 seconds / Pause and reset speed / Play faster |
-| ← / → | Seek ±5 seconds, or move by word in the transcript |
-| Shift + ← / → | Extend a transcript selection |
-| Enter | Correct one selected word |
-| Ctrl+F / Cmd+F | Search the transcript |
-| M | Add a chapter at the playhead |
-| [ / ] | Jump to the start / end |
-| Delete | Delete selected words |
-| Ctrl+Z / Cmd+Z | Undo |
-| Ctrl+Shift+Z / Cmd+Shift+Z | Redo |
-| Ctrl+S / Cmd+S | Save project |
-| Ctrl+E / Cmd+E | Export |
-| ? | Shortcut cheatsheet |
-
-## Quality checks
-
-For creator-path changes, the consolidated source/persistence gate is:
-
-```bash
-npm run smoke:golden-creator-path
-```
-
-For the fuller local desktop qualification set:
-
-```bash
-npm run qa:desktop
-```
-
-Release-candidate preparation on a native Apple Silicon Mac uses:
-
-```bash
-npm run release:rc:arm64
-```
-
-Useful focused checks still include:
-
-```bash
-npm run lint
-npm run build:frontend
-npm run smoke:backend
-python -m compileall -q backend
-```
-
-Automated candidate gates do not replace the physical installed-DMG creator journey when [Release QA](docs/RELEASE_QA.md) requires it. Use [docs/DESKTOP_QA.md](docs/DESKTOP_QA.md) for that checklist and [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md) when setup or runtime checks fail.
-
-## Contributing
-
-Start with [docs/INSTALL.md](docs/INSTALL.md), [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md), and [CONTRIBUTING.md](CONTRIBUTING.md). Keep changes focused on creator workflows, preserve support for legacy project files, and retain the original CutScript attribution.
-
-## License
-
-ScriptCut is open-source software licensed under the GNU Affero General Public License v3.0 or later (`AGPL-3.0-or-later`).
-
-Portions derived from DataAnts-AI/CutScript retain their original MIT notices. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) and [LICENSES/CutScript-MIT.txt](LICENSES/CutScript-MIT.txt).
-
-Organizations that need different licensing terms can see [COMMERCIAL-LICENSING.md](COMMERCIAL-LICENSING.md).
-
-The software license does not grant rights to ScriptCut branding. See [TRADEMARKS.md](TRADEMARKS.md).
-
-ScriptCut began as a fork and continuation of [DataAnts-AI/CutScript](https://github.com/DataAnts-AI/CutScript). See [ACKNOWLEDGEMENTS.md](ACKNOWLEDGEMENTS.md) for the original-project attribution.
+[Third-party notices](THIRD_PARTY_NOTICES.md) · [Acknowledgements](ACKNOWLEDGEMENTS.md) · [Trademarks](TRADEMARKS.md) · [Alternative licensing](COMMERCIAL-LICENSING.md)

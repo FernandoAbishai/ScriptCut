@@ -1,7 +1,19 @@
 const baseConfig = require('./electron-builder.self-contained.cjs');
+const path = require('node:path');
+const { align } = require('./scripts/distribution/native');
+const { collectDesktop } = require('./scripts/distribution/notices');
 
 module.exports = {
   ...baseConfig,
+  // The extracted Electron distribution is also present on a clean npm ci.
+  // electron-builder removes its notices when renaming Electron.app.
+  async afterExtract(context) {
+    collectDesktop(__dirname, context.appOutDir, context.packager.info.framework.version);
+  },
+  async afterPack(context) {
+    const app = path.join(context.appOutDir, 'ScriptCut.app');
+    align(app);
+  },
   directories: {
     output: 'dist/release-candidate/app',
   },
