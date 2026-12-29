@@ -4,7 +4,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { root, surface, pin, compareManifest } = require('./release');
 const { compare, parseTarget } = require('./native');
-const { collectMedia } = require('./notices');
+const { collectDesktop, collectMedia } = require('./notices');
 const { build } = require('./site');
 const { editSample } = require('../../distribution/web/demo');
 
@@ -102,6 +102,22 @@ function checkPackaging() {
   assert.equal(out.components[0].source, null);
   assert.equal(fs.readFileSync(path.join(dest, 'demo/COPYING'), 'utf8'), 'test');
   assert(!fs.readFileSync(path.join(dest, 'inventory.json'), 'utf8').includes(temp));
+
+  // No Electron development binary or dist/version file exists on a clean CI machine.
+  const scratch = path.join(temp, 'clean-build');
+  const extracted = path.join(scratch, 'mac-arm64');
+  fs.mkdirSync(path.join(scratch, 'frontend'), { recursive: true });
+  fs.mkdirSync(extracted);
+  fs.writeFileSync(path.join(scratch, 'frontend/package-lock.json'), '{"packages":{}}');
+  fs.writeFileSync(path.join(scratch, 'package-lock.json'), '{"packages":{"node_modules/electron":{"version":"1.2.3"}}}');
+  fs.writeFileSync(path.join(extracted, 'LICENSE'), 'Electron notice');
+  assert.throws(() => collectDesktop(scratch, extracted, '1.2.3'), /incomplete/);
+  fs.writeFileSync(path.join(extracted, 'LICENSES.chromium.html'), 'Chromium notices');
+  assert.throws(() => collectDesktop(scratch, extracted, '9.9.9'), /version/);
+  collectDesktop(scratch, extracted, '1.2.3');
+  const folder = path.join(extracted, 'Electron.app/Contents/Resources/LICENSES/desktop');
+  assert.equal(fs.readFileSync(path.join(folder, 'electron/LICENSES.chromium.html'), 'utf8'), 'Chromium notices');
+  assert.equal(JSON.parse(fs.readFileSync(path.join(folder, 'inventory.json'), 'utf8')).electron.version, '1.2.3');
 }
 
 try {

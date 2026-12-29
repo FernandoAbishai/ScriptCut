@@ -8,13 +8,16 @@ Open the [local DMG checker](https://blog.triherm.com/ScriptCut/#verify) and sel
 
 ### Using Terminal
 
-Download [the DMG](https://github.com/FernandoAbishai/ScriptCut/releases/download/v1.0.0-alpha.1/ScriptCut-v1.0.0-alpha.1-arm64.dmg) and [SHA256SUMS.txt](https://github.com/FernandoAbishai/ScriptCut/releases/download/v1.0.0-alpha.1/SHA256SUMS.txt) into the same folder. In Terminal, open that folder and run the following command.
+Download [the DMG](https://github.com/FernandoAbishai/ScriptCut/releases/download/v1.0.0-alpha.1/ScriptCut-v1.0.0-alpha.1-arm64.dmg) and [SHA256SUMS.txt](https://github.com/FernandoAbishai/ScriptCut/releases/download/v1.0.0-alpha.1/SHA256SUMS.txt) into the same folder. In Terminal, open that folder and run these commands for v1.0.0-alpha.1.
 
 ```sh
 shasum -a 256 -c SHA256SUMS.txt
+shasum -a 256 ScriptCut-v1.0.0-alpha.1-arm64.dmg
 ```
 
-Look for `ScriptCut-v1.0.0-alpha.1-arm64.dmg: OK`. The file is 277,727,691 bytes. Its SHA-256 is `d6043f1e7f515f0dfe2a7aa71b26a0a80af80d6440ac2696f9b7647e35c6aa73`. Stop if it differs. Check the filename and the release tag, then download fresh copies from GitHub.
+The first command should print `ScriptCut-v1.0.0-alpha.1-arm64.dmg: OK`. Compare the second result with the expected SHA-256 below.
+
+**For v1.0.0-alpha.1 only**, the DMG is 277,727,691 bytes and its SHA-256 is `d6043f1e7f515f0dfe2a7aa71b26a0a80af80d6440ac2696f9b7647e35c6aa73`. For another release, use that version’s filename and compare the digest with its entry in that release’s `SHA256SUMS.txt`. If either check fails, stop. Check the filename and the release tag, then download fresh copies from GitHub.
 
 ## First launch
 
@@ -22,7 +25,7 @@ This alpha has an ad hoc signature. It has no Apple Developer ID signature or no
 
 ## Check build provenance
 
-For stronger evidence, use GitHub CLI to verify both the DMG and the [release manifest](https://github.com/FernandoAbishai/ScriptCut/releases/download/v1.0.0-alpha.1/release-manifest.json) against the expected workflow and [source commit](https://github.com/FernandoAbishai/ScriptCut/tree/5efe1dcc992dcc30c12f3e3c55ad6209cddcf8b6).
+Save the [release manifest](https://github.com/FernandoAbishai/ScriptCut/releases/download/v1.0.0-alpha.1/release-manifest.json) as `release-manifest.json` in the same folder as the DMG and checksum file. From that folder, use GitHub CLI to verify both the DMG and manifest against the expected workflow and [source commit](https://github.com/FernandoAbishai/ScriptCut/tree/5efe1dcc992dcc30c12f3e3c55ad6209cddcf8b6) for v1.0.0-alpha.1.
 
 ```sh
 for file in ScriptCut-v1.0.0-alpha.1-arm64.dmg release-manifest.json

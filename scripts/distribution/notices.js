@@ -58,7 +58,8 @@ function collectMedia(files, destination) {
   return report;
 }
 
-function collectDesktop(root, destination) {
+function collectDesktop(root, electron, version) {
+  const destination = path.join(electron, 'Electron.app', 'Contents', 'Resources', 'LICENSES', 'desktop');
   const frontend = path.join(root, 'frontend');
   const lock = JSON.parse(fs.readFileSync(path.join(frontend, 'package-lock.json'), 'utf8'));
   const packages = [];
@@ -74,8 +75,6 @@ function collectDesktop(root, destination) {
     if (!notices.length) throw new Error('Review missing license for ' + key);
     packages.push({ name: actual.name, version: value.version, license: value.license, notices });
   }
-  const electron = path.join(root, 'node_modules/electron/dist');
-  const version = fs.readFileSync(path.join(electron, 'version'), 'utf8').trim();
   const expected = JSON.parse(fs.readFileSync(path.join(root, 'package-lock.json'), 'utf8')).packages['node_modules/electron'].version;
   if (version !== expected) throw new Error('Electron notice version does not match the lock');
   const notices = copyNotices(electron, path.join(destination, 'electron'));
