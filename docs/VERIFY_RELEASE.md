@@ -1,54 +1,37 @@
-# Verify a ScriptCut public release
+# Verify ScriptCut for Mac
 
-Use the files from the official [ScriptCut Releases feed](https://github.com/FernandoAbishai/ScriptCut/releases). The public alpha uses an ad-hoc code signature for package integrity but is not signed with Apple Developer ID or notarized; verification confirms the file and its build provenance, not that the software is bug-free or vulnerability-free.
+Get the DMG and checksum from the [official GitHub Releases feed](https://github.com/FernandoAbishai/ScriptCut/releases). This guide uses [v1.0.0-alpha.1](https://github.com/FernandoAbishai/ScriptCut/releases/tag/v1.0.0-alpha.1). For another release, use its own files, tag, digest and source commit.
 
-## Basic checksum
+## Check the installer
 
-Keep the DMG, `SHA256SUMS.txt`, `release-manifest.json`, and release notes in one directory, then run:
+Open the [local DMG checker](https://blog.triherm.com/ScriptCut/#verify) and select your downloaded file. The browser compares its byte count and SHA-256 with the featured release on your device. The file stays on your computer. This verifies a match with the published digest. Use the separate GitHub attestation check below to verify the build origin.
 
-```bash
+### Using Terminal
+
+Download [the DMG](https://github.com/FernandoAbishai/ScriptCut/releases/download/v1.0.0-alpha.1/ScriptCut-v1.0.0-alpha.1-arm64.dmg) and [SHA256SUMS.txt](https://github.com/FernandoAbishai/ScriptCut/releases/download/v1.0.0-alpha.1/SHA256SUMS.txt) into the same folder. In Terminal, open that folder and run the following command.
+
+```sh
 shasum -a 256 -c SHA256SUMS.txt
 ```
 
-The manifest records the exact release tag, commit, DMG filename, byte count, and SHA-256. The checksum must match the DMG with the tag in its filename.
-
-## Advanced provenance verification
-
-With GitHub CLI installed, verify the DMG and manifest against the official repository and workflow:
-
-```bash
-gh attestation verify ScriptCut-v0.1.0-alpha.3-arm64.dmg \
-  -R FernandoAbishai/ScriptCut \
-  --signer-workflow FernandoAbishai/ScriptCut/.github/workflows/release-unsigned.yml \
-  --source-digest <commit-sha>
-
-gh attestation verify release-manifest.json \
-  -R FernandoAbishai/ScriptCut \
-  --signer-workflow FernandoAbishai/ScriptCut/.github/workflows/release-unsigned.yml \
-  --source-digest <commit-sha>
-```
-
-Replace the example DMG name and `<commit-sha>` with the values in `release-manifest.json`. The expected signer repository, workflow, source commit, and Sigstore-backed attestation references are also recorded in the manifest. Attestation verifies published build provenance and does not prove that the application is free of bugs or vulnerabilities.
+Look for `ScriptCut-v1.0.0-alpha.1-arm64.dmg: OK`. The file is 277,727,691 bytes. Its SHA-256 is `d6043f1e7f515f0dfe2a7aa71b26a0a80af80d6440ac2696f9b7647e35c6aa73`. Stop if it differs. Check the filename and the release tag, then download fresh copies from GitHub.
 
 ## First launch
 
-Because the public alpha is ad-hoc-signed but not signed with Apple Developer ID or notarized, macOS may block it. For a DMG downloaded from the official Releases feed, use **System Settings → Privacy & Security → Open Anyway** and confirm the prompt. Do not disable Gatekeeper or remove quarantine attributes.
+This alpha has an ad hoc signature. It has no Apple Developer ID signature or notarization. macOS can block it. Only for the verified official file you trust, use **System Settings → Privacy & Security → Open Anyway** and confirm the prompt. If macOS reports malware or damage, stop and [report the problem](https://github.com/FernandoAbishai/ScriptCut/issues/new?template=beta_feedback.yml). Keep Gatekeeper and quarantine protections enabled. [Apple’s guidance on opening Mac apps](https://support.apple.com/en-us/102445).
 
-## Maintainer publication closure
+## Check build provenance
 
-Creator verification above establishes artifact integrity and build provenance
-from the files in the public release. Maintainers use the separate
-`scripts/check-published-release.js` tool after publication to compare live
-GitHub state with the already verified local six-file bundle:
+For stronger evidence, use GitHub CLI to verify both the DMG and the [release manifest](https://github.com/FernandoAbishai/ScriptCut/releases/download/v1.0.0-alpha.1/release-manifest.json) against the expected workflow and [source commit](https://github.com/FernandoAbishai/ScriptCut/tree/5efe1dcc992dcc30c12f3e3c55ad6209cddcf8b6).
 
-```bash
-node scripts/check-published-release.js \
-  --repo FernandoAbishai/ScriptCut \
-  --tag v0.1.0-alpha.3 \
-  --commit <commit-sha> \
-  --dir dist/public-release \
-  --output release-closure.json
+```sh
+for file in ScriptCut-v1.0.0-alpha.1-arm64.dmg release-manifest.json
+do
+  gh attestation verify "$file" \
+    -R FernandoAbishai/ScriptCut \
+    --signer-workflow FernandoAbishai/ScriptCut/.github/workflows/release-unsigned.yml \
+    --source-digest 5efe1dcc992dcc30c12f3e3c55ad6209cddcf8b6 || break
+done
 ```
 
-This is post-publication closure evidence, not an additional creator
-installation step and not a replacement for `release-manifest.json`.
+Check for a successful verification of **both** files. An attestation verifies the build origin and does not prove that the software is free of vulnerabilities. See [distribution checks](./DISTRIBUTION.md) for maintainer verification of all six assets.

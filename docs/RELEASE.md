@@ -158,6 +158,8 @@ that record only after the evidence is complete. This is an operator closure
 step; the workflow and source smokes do not close issues or create human
 qualification evidence.
 
+After live verification, follow [the distribution checklist](./DISTRIBUTION.md) to update the featured download, both READMEs, the Homebrew cask and the project site. A site or documentation update never moves a release tag.
+
 The closure procedure is a `publish=false` dry-run from current `main`. Run it
 before any separately authorized public publication; it creates no tag or
 GitHub Release.

@@ -6,7 +6,7 @@ See the [External Beta contract](./EXTERNAL_BETA.md) and [Beta Qualification rec
 
 ## Before you start
 
-Use a Mac with Apple Silicon. Look for the `v1.0.0-alpha.1` entry in the official feed and choose `ScriptCut-v1.0.0-alpha.1-arm64.dmg` when available. [Verify your download](./VERIFY_RELEASE.md), open the DMG and move ScriptCut to Applications. This alpha uses an ad-hoc signature. It has no Apple Developer ID signature or notarization. If macOS blocks the first launch, use **System Settings → Privacy & Security → Open Anyway** only for the official download you verified.
+Use an Apple Silicon Mac running macOS 15 or later. [Download the v1.0.0-alpha.1 DMG](https://github.com/FernandoAbishai/ScriptCut/releases/download/v1.0.0-alpha.1/ScriptCut-v1.0.0-alpha.1-arm64.dmg). [Verify your download](./VERIFY_RELEASE.md), open the DMG and move ScriptCut to Applications. This alpha uses an ad-hoc signature. It has no Apple Developer ID signature or notarization. If macOS blocks the first launch, use **System Settings → Privacy & Security → Open Anyway** only for the official download you verified.
 
 The supported self-contained app includes Python, core dependencies, FFmpeg and FFprobe. Older alpha releases may predate this packaging. Check their release notes. An AI provider is not required for core editing, local clip discovery or export.
 
@@ -32,7 +32,7 @@ Open **Export → Audio · WAV → Export WAV** to save the edited soundtrack fr
 
 ## Captions
 
-ScriptCut checks caption support before export. When burn-in captions are available, they are rendered directly into the video. When burn-in is unavailable, ScriptCut can export the video plus a matching `.srt` caption sidecar. The export result and preflight show which result you will get.
+The FFmpeg bundled in this DMG exports a separate `.srt` file when you enable captions. Keep it beside the video and import the subtitle track in your player or publishing tool. The preview can display styled text even when the file has separate captions.
 
 ## When Export Is Blocked
 

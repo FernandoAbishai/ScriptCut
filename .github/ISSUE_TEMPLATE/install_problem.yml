@@ -1,8 +1,30 @@
 name: Installation problem
-description: Get help with setup, Python, FFmpeg, or backend startup
+description: Get help with the Mac download, Homebrew, first launch or source setup
 title: "[Install]: "
 labels: ["install", "help wanted"]
 body:
+  - type: markdown
+    attributes:
+      value: |
+        This report is public. Leave out keys, private paths, recordings and transcripts.
+        [Installation guide](https://github.com/FernandoAbishai/ScriptCut/blob/main/docs/INSTALL.md)
+  - type: dropdown
+    id: method
+    attributes:
+      label: Install method
+      options:
+        - GitHub DMG
+        - Homebrew
+        - From source
+    validations:
+      required: true
+  - type: input
+    id: release
+    attributes:
+      label: Release tag or source commit
+      placeholder: "v1.0.0-alpha.1"
+    validations:
+      required: true
   - type: textarea
     id: problem
     attributes:
@@ -13,15 +35,14 @@ body:
   - type: textarea
     id: doctor
     attributes:
-      label: npm run doctor output
+      label: Optional diagnostics
+      description: For the Mac app, use Settings → Copy report and review it before sharing. For source builds, include redacted npm run doctor output.
       render: text
-    validations:
-      required: true
   - type: input
     id: platform
     attributes:
       label: Platform
-      placeholder: "macOS 14 Apple Silicon, Windows 11, Ubuntu 24.04"
+      placeholder: "macOS 15.7 on Apple M1 Pro"
     validations:
       required: true
   - type: textarea

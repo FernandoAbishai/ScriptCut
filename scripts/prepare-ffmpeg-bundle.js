@@ -12,6 +12,7 @@
 const fs = require('fs');
 const path = require('path');
 const { spawnSync } = require('child_process');
+const { collectMedia } = require('./distribution/notices');
 
 const root = path.join(__dirname, '..');
 const targetDir = path.join(root, 'build', 'bin', `${process.platform}-${process.arch}`);
@@ -131,6 +132,7 @@ function createMacBundle(sources) {
     }
   }
 
+  collectMedia(files, path.join(targetDir, 'notices'));
   const replacements = new Map(
     [...bundleDependencies.entries()].map(([source, target]) => [
       source,

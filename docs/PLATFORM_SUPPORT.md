@@ -10,6 +10,12 @@ This page describes the ScriptCut support boundary and how to identify a qualify
 | Linux | Source development only | No public installer | Do not treat the current AppImage config as a supported release until packaging, FFmpeg, and export have been verified on Linux. |
 | Browser at `localhost:5173` | Development and testing only | Local dev server | Browser mode can upload media and download exports, but it does not provide the desktop app's native file access or autosave workflow. |
 
+## System requirements for the featured download
+
+The [v1.0.0-alpha.1 DMG](https://github.com/FernandoAbishai/ScriptCut/releases/tag/v1.0.0-alpha.1) needs **Apple Silicon and macOS 15 or later** for its full media toolchain. Its Electron launcher declares 12.0, but FFmpeg, FFprobe and their 19 bundled libraries target 15.0. This is a binary deployment target. Compatibility testing on every macOS release remains separate.
+
+The download is about 278 MB, the installed app about 805 MB and Whisper Base about 145 MB. Allow extra space for projects, temporary files and exports. Captions in this build use a separate SRT. [Installation and upgrades](./INSTALL.md) cover both the direct DMG and Homebrew.
+
 ## What A Qualifying Public Desktop Alpha Includes
 
 - Electron desktop application.

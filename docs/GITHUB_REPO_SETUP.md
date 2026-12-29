@@ -1,36 +1,19 @@
-# GitHub Repository Setup
+# GitHub distribution settings
 
-## Recommended Description
+Use the public repository `FernandoAbishai/ScriptCut`. The project serves a free macOS alpha.
 
-Open-source local-first AI video editor. Edit videos by editing the transcript, package shorts, and export social-ready clips.
+## About
 
-## Recommended Topics
+Open-source video and audio editor for Apple Silicon. Cut words from a local transcript, mark chapters and export clips, captions or WAV with Whisper and FFmpeg.
 
-- video-editor
-- ai-video-editor
-- text-based-video-editing
-- descript-alternative
-- whisper
-- whisperx
-- ffmpeg
-- electron
-- react
-- fastapi
-- local-first
-- creator-tools
-- captions
-- podcast-editing
-- shorts-editor
-- youtube-shorts
-- tiktok-editor
-- reels
-- social-video
-- video-transcription
-- transcript-editor
+Homepage: [ScriptCut for Mac](https://blog.triherm.com/ScriptCut/).
 
-## Launch Checklist
+## Discovery
 
-- Add current screenshots to the repository README.
-- Add a short demo video showing transcript editing, clip drafts, captions, and batch export.
-- Publish a `v0.1.0-alpha` GitHub Release when the first maintained alpha build is ready.
-- Use the release description from [Release Guide](./RELEASE.md) so non-technical users see download-first instructions.
+Keep the topics focused on the supported platform, local transcription, editing and export. Include `macos`, `apple-silicon`, `whisper`, `video-editor`, `text-based-video-editing`, `local-first`, `podcast-editing`, `captions`, `homebrew-cask` and `ffmpeg`.
+
+## Release handoff
+
+- Follow [the distribution checklist](./DISTRIBUTION.md) to keep the DMG, Pages site, Homebrew cask and bilingual READMEs consistent with the verified public tag.
+- Use the [install form](../.github/ISSUE_TEMPLATE/install_problem.yml) for first launch and the [external beta form](../.github/ISSUE_TEMPLATE/beta_feedback.yml) for the editor journey.
+- Use [the beta qualification record](./BETA_QUALIFICATION.md) for external tests. Keep personal media, requests for private support and commercial discussions out of public bug reports.

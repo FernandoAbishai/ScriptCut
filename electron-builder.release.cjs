@@ -1,7 +1,15 @@
 const baseConfig = require('./electron-builder.self-contained.cjs');
+const path = require('node:path');
+const { align } = require('./scripts/distribution/native');
+const { collectDesktop } = require('./scripts/distribution/notices');
 
 module.exports = {
   ...baseConfig,
+  async afterPack(context) {
+    const app = path.join(context.appOutDir, 'ScriptCut.app');
+    collectDesktop(__dirname, path.join(app, 'Contents', 'Resources', 'LICENSES', 'desktop'));
+    align(app);
+  },
   directories: {
     output: 'dist/release-candidate/app',
   },
