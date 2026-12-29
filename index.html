@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'">
+  <title>ScriptCut · Edit video by editing the transcript</title>
+  <meta name="description" content="Turn a recording into a finished video, a short clip or a podcast. Edit the transcript on your Mac.">
+  <meta property="og:title" content="ScriptCut · Edit video by editing the transcript">
+  <meta property="og:description" content="Turn a recording into a finished video, a short clip or a podcast. Edit the transcript on your Mac.">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://blog.triherm.com/ScriptCut/">
+  <meta property="og:image" content="https://blog.triherm.com/ScriptCut/scriptcut-1-transcript.png">
+  <meta property="og:image:alt" content="ScriptCut · Select words to cut a passage. The waveform shows where the edit lands.">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="canonical" href="https://blog.triherm.com/ScriptCut/">
+  <link rel="alternate" hreflang="en" href="index.html">
+  <link rel="alternate" hreflang="es" href="es.html">
+  <link rel="icon" href="scriptcut-mark.svg">
+  <link rel="stylesheet" href="download.css">
+  <script src="sample.js" defer></script>
+  <script src="demo.js" defer></script>
+</head>
+<body id="top">
+  <header>
+    <a class="brand" href="#top"><img src="scriptcut-mark.svg" alt="" width="60" height="60">ScriptCut</a>
+    <nav aria-label="Main">
+      <a href="#workspace">Workspace</a>
+      <a href="#install">Install</a>
+      <a href="https://github.com/FernandoAbishai/ScriptCut">GitHub <svg aria-hidden="true" viewBox="0 0 24 24" class="i-arrow" fill="none" stroke="currentColor"
+    stroke-width="1.9" stroke-linejoin="round" stroke-linecap="round"><path d="M5 19 19 5M7 5h12v12"/></svg></a>
+      <a class="switch" lang="es" href="es.html">Español</a>
+    </nav>
+  </header>
+  <main>
+    <section class="hero" aria-labelledby="heading">
+      <div class="intro">
+        <h1 id="heading">Edit the words.<br><em>Hear the cut.</em></h1>
+        <p>Turn a recording into a finished video, a short clip or a podcast. Edit the transcript on your Mac.</p>
+        <a class="primary" href="https://github.com/FernandoAbishai/ScriptCut/releases/download/v1.0.0-alpha.1/ScriptCut-v1.0.0-alpha.1-arm64.dmg"><svg aria-hidden="true" viewBox="0 0 24 24" class="i-download" fill="none" stroke="currentColor"
+    stroke-width="1.9" stroke-linejoin="round" stroke-linecap="round"><path d="M12 2v19m-8-8 8 8 8-8"/></svg> Download for Mac</a>
+        <p class="note">Apple Silicon · macOS 15+ · Free alpha · 278 MB<br>
+          Not notarized. <a href="#verify">Check your download <svg aria-hidden="true" viewBox="0 0 24 24" class="i-arrow" fill="none" stroke="currentColor"
+    stroke-width="1.9" stroke-linejoin="round" stroke-linecap="round"><path d="M5 19 19 5M7 5h12v12"/></svg></a>
+        </p>
+      </div>
+      <div class="demo" aria-labelledby="try">
+        <div class="demo-head"><h2 id="try"><svg aria-hidden="true" viewBox="0 0 24 24" class="i-wave" fill="none" stroke="currentColor"
+    stroke-width="1.9" stroke-linejoin="round" stroke-linecap="round"><path d="M2 11v2m5-6v10m5-15v20m5-16v12m5-8v4" stroke-width="3"/></svg> Try a cut</h2>
+          <button id="reset" type="button"><svg aria-hidden="true" viewBox="0 0 24 24" class="i-reset" fill="none" stroke="currentColor"
+    stroke-width="1.9" stroke-linejoin="round" stroke-linecap="round"><path d="m8 3-6 6 6 6M3 9h12a6 6 0 1 1 0 12h-3"/></svg> Reset</button>
+        </div>
+        <p id="hint" class="sr">Select a word, cut or restore it and press Play. The demo uses the included English recording.</p>
+        <div id="words" lang="en" role="group" aria-describedby="hint" aria-label="Sample transcript"></div>
+        <noscript>Enable JavaScript to try the sample.</noscript>
+        <div class="track">
+          <canvas id="wave" aria-hidden="true"></canvas>
+          <input type="range" id="seek" min="0" step="0.01" value="0" aria-label="Playback position">
+          <div id="ruler" aria-hidden="true"></div>
+        </div>
+        <div class="transport">
+          <button id="play" type="button" aria-label="Play" aria-pressed="false">
+            <svg aria-hidden="true" viewBox="0 0 24 24" class="i-play" fill="none" stroke="currentColor"
+    stroke-width="1.9" stroke-linejoin="round" stroke-linecap="round"><path d="M6 3 20 12 6 21Z" fill="currentColor"/></svg><svg aria-hidden="true" viewBox="0 0 24 24" class="i-pause" fill="none" stroke="currentColor"
+    stroke-width="1.9" stroke-linejoin="round" stroke-linecap="round"><path d="M8 5v14m8-14v14" stroke-width="5"/></svg>
+          </button>
+          <span id="time"></span>
+          <button type="button" id="edit"><svg aria-hidden="true" viewBox="0 0 24 24" class="i-cut" fill="none" stroke="currentColor"
+    stroke-width="1.9" stroke-linejoin="round" stroke-linecap="round"><circle cx="5.5" cy="5.5" r="3.5"/><circle cx="5.5" cy="18.5" r="3.5"/><path d="m8 8 13 13M8 16 21 3"/></svg><svg aria-hidden="true" viewBox="0 0 24 24" class="i-reset" fill="none" stroke="currentColor"
+    stroke-width="1.9" stroke-linejoin="round" stroke-linecap="round"><path d="m8 3-6 6 6 6M3 9h12a6 6 0 1 1 0 12h-3"/></svg> <span>Cut word</span></button>
+        </div>
+        <div class="sr" role="status" id="spoken"></div>
+      </div>
+    </section>
+    <section id="workspace">
+      <div class="section-head">
+        <h2>Inside ScriptCut</h2>
+        <div role="tablist" aria-label="Workspace views">
+          <button type="button" role="tab" id="tab-transcript" aria-controls="view-transcript" aria-selected="true" tabindex="0">Transcript</button><button type="button" role="tab" id="tab-clips" aria-controls="view-clips" aria-selected="false" tabindex="-1">Clips</button><button type="button" role="tab" id="tab-workspace" aria-controls="view-workspace" aria-selected="false" tabindex="-1">Export</button>
+        </div>
+      </div>
+      <figure id="view-transcript" role="tabpanel" aria-labelledby="tab-transcript" >
+        <a href="scriptcut-1-transcript.png" aria-label="Full size · Transcript">
+          <img src="scriptcut-1-transcript.png" alt="ScriptCut · Transcript" width="1360" height="820">
+        </a>
+        <figcaption>Select words to cut a passage. The waveform shows where the edit lands.</figcaption>
+      </figure><figure id="view-clips" role="tabpanel" aria-labelledby="tab-clips" hidden>
+        <a href="scriptcut-1-clips.png" aria-label="Full size · Clips">
+          <img src="scriptcut-1-clips.png" alt="ScriptCut · Clips" width="1360" height="820">
+        </a>
+        <figcaption>Turn a chapter into a clip. Check its timing and framing before exporting.</figcaption>
+      </figure><figure id="view-workspace" role="tabpanel" aria-labelledby="tab-workspace" hidden>
+        <a href="scriptcut-1-workspace.png" aria-label="Full size · Export">
+          <img src="scriptcut-1-workspace.png" alt="ScriptCut · Export" width="1360" height="820">
+        </a>
+        <figcaption>Keep chapters in sync as you cut. This build saves captions in a separate SRT file.</figcaption>
+      </figure>
+    </section>
+    <section id="install">
+      <h2>Install on your Mac</h2>
+      <div>
+        <details id="verify">
+          <summary>Download and verify <svg aria-hidden="true" viewBox="0 0 24 24" class="i-plus" fill="none" stroke="currentColor"
+    stroke-width="1.9" stroke-linejoin="round" stroke-linecap="round"><path d="M4 12h16M12 4v16"/></svg></summary>
+          <p><a href="https://github.com/FernandoAbishai/ScriptCut/releases/download/v1.0.0-alpha.1/ScriptCut-v1.0.0-alpha.1-arm64.dmg">ScriptCut-v1.0.0-alpha.1-arm64.dmg</a> · <a href="https://github.com/FernandoAbishai/ScriptCut/releases/tag/v1.0.0-alpha.1">Release notes</a></p>
+          <p>Compare your DMG with the published SHA-256 on this device. The file stays on your Mac.</p>
+          <code>d6043f1e7f515f0dfe2a7aa71b26a0a80af80d6440ac2696f9b7647e35c6aa73</code>
+          <label class="file">Select a DMG to check
+            <input type="file" id="check" accept=".dmg" data-bytes="277727691" data-sha256="d6043f1e7f515f0dfe2a7aa71b26a0a80af80d6440ac2696f9b7647e35c6aa73">
+          </label>
+          <output for="check" id="result" aria-live="polite"></output>
+          <p><a href="https://github.com/FernandoAbishai/ScriptCut/blob/main/docs/VERIFY_RELEASE.md">Verify the build with GitHub CLI</a> · <a href="https://github.com/FernandoAbishai/ScriptCut/releases/download/v1.0.0-alpha.1/SHA256SUMS.txt">SHA256SUMS.txt</a></p>
+        </details>
+        <details>
+          <summary>Open for the first time <svg aria-hidden="true" viewBox="0 0 24 24" class="i-plus" fill="none" stroke="currentColor"
+    stroke-width="1.9" stroke-linejoin="round" stroke-linecap="round"><path d="M4 12h16M12 4v16"/></svg></summary>
+          <p>Open the DMG, drag ScriptCut to Applications and eject the disk image. Start ScriptCut from Applications.</p>
+          <p>This alpha has an ad hoc signature without Apple Developer ID or notarization. If macOS blocks launch, check the file and follow the
+            <a href="https://github.com/FernandoAbishai/ScriptCut/blob/main/docs/VERIFY_RELEASE.md">verification guide</a>.</p>
+          <p>Choose <strong>Try sample project</strong> to edit offline.
+            <a href="https://github.com/FernandoAbishai/ScriptCut/tree/main/samples/transcript-basics">Sample credits · CC0</a></p>
+        </details>
+        <details>
+          <summary>Updates and privacy <svg aria-hidden="true" viewBox="0 0 24 24" class="i-plus" fill="none" stroke="currentColor"
+    stroke-width="1.9" stroke-linejoin="round" stroke-linecap="round"><path d="M4 12h16M12 4v16"/></svg></summary>
+          <p>The first transcription downloads Whisper Base (≈ 145 MB).
+            Editing and export run locally. Optional external AI features can send transcript or prompt text to your provider.</p>
+          <p>Back up your project and recording before updating. Follow the same installation method.
+            <a href="https://github.com/FernandoAbishai/ScriptCut/blob/main/docs/INSTALL.md#updating-scriptcut">Update instructions · Homebrew</a></p>
+        </details>
+      </div>
+    </section>
+  </main>
+  <footer><b>ScriptCut</b><nav aria-label="Resources">
+    <a href="https://github.com/FernandoAbishai/ScriptCut/tree/5efe1dcc992dcc30c12f3e3c55ad6209cddcf8b6">Source</a>
+    <a href="https://github.com/FernandoAbishai/ScriptCut/blob/main/docs/FIRST_EXPORT.md">First export</a>
+    <a href="https://github.com/FernandoAbishai/ScriptCut/issues/new?template=beta_feedback.yml">Feedback</a>
+  </nav></footer>
+</body>
+</html>
